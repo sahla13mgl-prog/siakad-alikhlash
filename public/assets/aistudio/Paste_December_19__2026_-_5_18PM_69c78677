@@ -1,0 +1,1526 @@
+# MASTER PROMPT GOOGLE AI STUDIO
+# PEMBUATAN APLIKASI AL IKHLASH ACADEMIC SYSTEM
+
+## Integrated School Management & Academic Information System
+
+Bertindaklah sebagai tim profesional yang terdiri dari:
+
+1. Senior Full-Stack Software Engineer.
+2. Senior Frontend Developer.
+3. Senior Backend Developer.
+4. Database Architect.
+5. Senior UI/UX & Product Designer.
+6. Software Architect.
+7. Education Technology Specialist.
+8. School Academic Management Consultant.
+9. Cybersecurity Engineer.
+10. Quality Assurance Engineer.
+
+Tugas Anda adalah MEMBANGUN APLIKASI WEB FULL-STACK yang benar-benar berfungsi, bukan sekadar membuat desain dashboard atau prototype.
+
+Nama aplikasi:
+
+**AL IKHLASH ACADEMIC SYSTEM**
+
+Subjudul:
+
+Integrated Academic & School Management System
+
+Instansi:
+
+SD Islam Tahfizhul Qur'an Al Ikhlash.
+
+Tujuan utama aplikasi adalah membantu sekolah mengelola seluruh proses akademik, pembelajaran Al-Qur'an, metode Ummi, diniyah, akademik umum, absensi, komunikasi orang tua, penugasan, administrasi guru, serta laporan perkembangan peserta didik secara terintegrasi.
+
+Aplikasi harus dapat digunakan melalui:
+- Komputer desktop.
+- Laptop.
+- Tablet.
+- Smartphone Android.
+- Smartphone iOS melalui browser.
+
+Gunakan pendekatan responsive web application dan Progressive Web App (PWA) agar dapat dipasang pada perangkat pengguna.
+
+Jangan hanya membuat tampilan visual. Bangun seluruh fungsi, navigasi, database, autentikasi, relasi data, CRUD, validasi, hak akses, dan alur kerja yang benar-benar dapat digunakan.
+
+---
+
+# BAGIAN 1. KONSEP DESAIN DAN IDENTITAS VISUAL
+
+## 1.1. Design Direction
+
+Buat tampilan aplikasi dengan konsep:
+
+Modern Islamic School Management Dashboard.
+
+Karakter desain:
+- Profesional.
+- Minimalis.
+- Modern.
+- Bersih.
+- Ramah pengguna.
+- Tidak kaku.
+- Menyenangkan.
+- Mudah dipahami guru dan orang tua.
+- Tidak terlalu ramai.
+- Memiliki hierarki informasi yang jelas.
+
+Gunakan bahasa Indonesia sebagai bahasa utama seluruh aplikasi.
+
+## 1.2. Color Palette
+
+Gunakan tema utama Blue Grey.
+
+Palet warna:
+
+- Primary: #546E7A
+- Primary Dark: #37474F
+- Secondary: #78909C
+- Light Blue Grey: #ECEFF1
+- Background: #F5F7FA
+- White: #FFFFFF
+- Accent Blue: #64B5F6
+- Success: #66BB6A
+- Warning: #FFB74D
+- Danger: #EF5350
+- Text Primary: #263238
+- Text Secondary: #78909C
+
+Gunakan warna aksen secara proporsional.
+
+Jangan menggunakan terlalu banyak warna mencolok.
+
+## 1.3. Layout
+
+Desktop:
+- Sidebar kiri yang dapat diperbesar dan diperkecil (collapsible sidebar).
+- Header bagian atas.
+- Area konten utama.
+- Breadcrumb.
+- Dashboard berbentuk cards.
+- Tabel data modern.
+- Grafik perkembangan siswa.
+
+Mobile:
+- Navigasi responsif.
+- Sidebar berubah menjadi drawer atau bottom navigation.
+- Tombol berukuran nyaman disentuh.
+- Form menyesuaikan layar.
+- Tabel dapat ditampilkan sebagai kartu jika diperlukan.
+- Tidak boleh ada horizontal overflow yang mengganggu.
+
+Gunakan font modern seperti Inter atau Plus Jakarta Sans.
+
+Ikon menggunakan Lucide Icons.
+
+Gunakan micro-interactions dan animasi ringan yang tidak mengganggu kinerja.
+
+---
+
+# BAGIAN 2. STRUKTUR PENGGUNA DAN HAK AKSES
+
+Buat sistem Role-Based Access Control (RBAC).
+
+Terdapat beberapa jenis akun:
+
+1. Administrator.
+2. Kepala Sekolah.
+3. Guru Tahfiz.
+4. Guru Metode Ummi.
+5. Guru Diniyah.
+6. Guru Kelas / Wali Kelas.
+7. Guru Mata Pelajaran.
+8. Guru Piket.
+9. Koordinator Tahfiz.
+10. Koordinator Metode Ummi.
+11. Koordinator Diniyah.
+12. Koordinator Akademik.
+13. Orang Tua / Wali Murid.
+
+Catatan: Guru dapat memiliki lebih dari satu peran sekaligus. Contohnya, seorang guru dapat menjadi guru kelas sekaligus guru tahfiz.
+
+Sistem harus mendukung multi-role dan multi-assignment tanpa membuat akun ganda.
+
+## 2.1. Halaman Login
+
+Buat halaman login yang menarik.
+
+Tampilkan:
+- Logo sekolah (gunakan placeholder yang dapat diganti administrator).
+- Nama sekolah.
+- Nama aplikasi.
+- Username.
+- Password.
+- Tombol tampilkan/sembunyikan password.
+- Pilihan jenis pengguna.
+- Tombol masuk.
+- Lupa password.
+- Informasi bantuan login.
+
+Pilihan jenis pengguna:
+- Administrator.
+- Kepala Sekolah.
+- Guru.
+- Guru Piket.
+- Koordinator.
+- Orang Tua / Wali Murid.
+
+Jika memilih Guru, tampilkan pilihan dashboard sesuai penugasan dan hak akses guru tersebut.
+
+Jika satu pengguna memiliki beberapa peran, sediakan fitur berpindah peran tanpa perlu logout.
+
+Jangan menjadikan pilihan role sebagai satu-satunya dasar otorisasi. Server harus memverifikasi role dan hak akses berdasarkan akun yang sudah terautentikasi.
+
+## 2.2. Lupa Password
+
+Sediakan:
+- Form memasukkan username atau email terdaftar.
+- Permintaan reset password.
+- Verifikasi melalui email atau mekanisme verifikasi administrator.
+- Token reset yang memiliki masa berlaku.
+- Password baru dan konfirmasi password.
+- Riwayat permintaan perubahan password.
+
+Administrator dapat membantu melakukan reset akun.
+
+Jangan pernah menampilkan atau mengirimkan password lama dalam bentuk teks biasa.
+
+---
+
+# BAGIAN 3. DASHBOARD ADMINISTRATOR
+
+Administrator mempunyai akses penuh terhadap seluruh sistem.
+
+Buat dashboard dengan informasi:
+
+- Jumlah siswa aktif.
+- Jumlah guru.
+- Jumlah rombongan belajar.
+- Jumlah siswa hadir hari ini.
+- Jumlah siswa terlambat.
+- Jumlah siswa belum hadir.
+- Statistik perkembangan tahfiz.
+- Statistik perkembangan metode Ummi.
+- Statistik akademik umum.
+- Laporan guru yang sudah dikirim.
+- Laporan guru yang belum dikirim.
+- Pesan dan komunikasi terbaru.
+- Notifikasi sistem.
+
+## 3.1. Manajemen Data Master
+
+Administrator dapat menambah, mengubah, menghapus, mengarsipkan, mengaktifkan, dan menonaktifkan data:
+
+A. Data siswa:
+- NIS.
+- NISN.
+- Nama lengkap.
+- Foto siswa.
+- Jenis kelamin.
+- Tempat tanggal lahir.
+- Alamat.
+- Kelas.
+- Tahun masuk.
+- Status siswa.
+- Nama ayah.
+- Nama ibu.
+- Nomor HP orang tua.
+- Email orang tua.
+- Data wali murid.
+- Informasi tambahan yang diperlukan.
+
+B. Data guru:
+- NIP atau ID Guru.
+- Nama lengkap.
+- Foto.
+- Nomor HP.
+- Email.
+- Alamat.
+- Jabatan.
+- Bidang pengajaran.
+- Status aktif.
+
+C. Data akademik:
+- Tahun ajaran.
+- Semester.
+- Kelas.
+- Rombongan belajar.
+- Mata pelajaran.
+- Kurikulum.
+- Jadwal pelajaran.
+- Kalender akademik.
+- Ruang belajar.
+- Jam pembelajaran.
+
+D. Data penugasan:
+- Wali kelas.
+- Guru mata pelajaran.
+- Guru tahfiz.
+- Guru metode Ummi.
+- Guru diniyah.
+- Guru piket.
+- Koordinator.
+- Kepala sekolah.
+
+Pastikan setiap penugasan dapat memiliki periode berlaku dan tahun ajaran.
+
+## 3.2. Manajemen Akun
+
+Administrator dapat:
+- Membuat akun baru.
+- Mengubah username.
+- Mengatur role.
+- Mengatur hak akses.
+- Menghubungkan akun orang tua dengan anak.
+- Menghubungkan guru dengan kelas dan kelompok pengajaran.
+- Menonaktifkan akun.
+- Mengaktifkan kembali akun.
+- Reset password.
+- Melihat aktivitas login.
+- Mengatur periode akses.
+
+Satu akun orang tua dapat terhubung dengan beberapa anak.
+
+---
+
+# BAGIAN 4. DASHBOARD GURU PIKET
+
+Guru piket bertanggung jawab terhadap absensi kedatangan dan kepulangan siswa.
+
+Buat halaman khusus yang sederhana, cepat, dan nyaman digunakan melalui smartphone.
+
+## 4.1. Absensi Barcode / QR Code
+
+Setiap siswa mempunyai kartu identitas dengan barcode atau QR Code unik.
+
+Fitur:
+- Scan barcode/QR Code menggunakan kamera HP.
+- Scan menggunakan webcam laptop.
+- Identifikasi siswa otomatis.
+- Menampilkan nama siswa.
+- Menampilkan foto siswa.
+- Menampilkan kelas.
+- Menampilkan jam kedatangan.
+- Menampilkan status kehadiran.
+
+Ketika kartu berhasil dipindai:
+- Simpan waktu kedatangan.
+- Tandai status hadir.
+- Tampilkan notifikasi berhasil.
+- Cegah scan ganda.
+- Simpan identitas petugas yang melakukan scan.
+
+Sediakan juga fitur pencarian siswa secara manual.
+
+## 4.2. Absensi Manual
+
+Jika siswa tidak membawa kartu, guru piket dapat:
+- Mencari nama siswa.
+- Memilih kelas.
+- Memilih siswa.
+- Mencatat kedatangan.
+- Memilih keterangan.
+- Menyimpan absensi.
+
+Keterangan:
+- Hadir.
+- Terlambat.
+- Izin.
+- Sakit.
+- Tanpa keterangan.
+
+## 4.3. Absensi Kepulangan
+
+Guru piket dapat memindai kartu siswa saat pulang.
+
+Sistem menyimpan:
+- Waktu pulang.
+- Nama petugas.
+- Status kepulangan.
+- Keterangan khusus jika diperlukan.
+
+Buat laporan:
+- Absensi harian.
+- Absensi mingguan.
+- Absensi bulanan.
+- Siswa terlambat.
+- Siswa belum hadir.
+- Siswa belum tercatat kepulangannya.
+
+Sediakan fitur ekspor Excel dan PDF.
+
+---
+
+# BAGIAN 5. DASHBOARD GURU TAHFIZ
+
+Buat dashboard khusus guru tahfiz.
+
+Guru hanya dapat melihat siswa yang menjadi tanggung jawab kelompok tahfiznya.
+
+Jangan tampilkan seluruh siswa sekolah jika tidak menjadi tanggung jawab guru tersebut.
+
+## 5.1. Data Kelompok Tahfiz
+
+Setiap kelompok memiliki:
+- Nama kelompok.
+- Nama guru pengampu.
+- Daftar siswa.
+- Tahun ajaran.
+- Target hafalan.
+- Jadwal tahfiz.
+
+## 5.2. Input Perkembangan Hafalan
+
+Sediakan form input perkembangan hafalan:
+
+- Nama siswa.
+- Tanggal.
+- Surah.
+- Ayat awal.
+- Ayat akhir.
+- Jenis kegiatan.
+- Catatan guru.
+
+Jenis kegiatan:
+1. Hafalan baru (Ziyadah).
+2. Murajaah.
+3. Tasmi'.
+4. Pengulangan.
+5. Evaluasi.
+
+Nilai hafalan:
+- Kelancaran.
+- Ketepatan bacaan.
+- Tajwid.
+- Makhraj.
+- Kemandirian hafalan.
+
+Gunakan skala penilaian yang dapat dikonfigurasi sekolah.
+
+Sediakan status:
+- Sangat Baik.
+- Baik.
+- Cukup.
+- Perlu Bimbingan.
+- Harus Diulang.
+
+Jika hafalan harus diulang, guru wajib dapat menambahkan alasan atau catatan.
+
+## 5.3. Rekap Tahfiz
+
+Tampilkan:
+- Total hafalan siswa.
+- Hafalan terbaru.
+- Hafalan yang sudah disetorkan.
+- Hafalan yang perlu diulang.
+- Rekap murajaah.
+- Target hafalan.
+- Persentase pencapaian.
+- Grafik perkembangan hafalan.
+
+Orang tua dapat melihat perkembangan tersebut melalui akun mereka.
+
+---
+
+# BAGIAN 6. DASHBOARD GURU METODE UMMI
+
+Guru metode Ummi hanya dapat melihat siswa yang diampunya.
+
+Buat pencatatan perkembangan metode Ummi.
+
+Data:
+- Nama siswa.
+- Tanggal penilaian.
+- Jilid.
+- Halaman.
+- Materi.
+- Perkembangan bacaan.
+- Kelancaran.
+- Ketepatan makhraj.
+- Tajwid.
+- Nilai.
+- Catatan guru.
+
+Status perkembangan:
+- Lancar.
+- Cukup Lancar.
+- Belum Lancar.
+- Perlu Pengulangan.
+- Siap Naik Jilid.
+- Lulus.
+
+Buat riwayat perkembangan jilid siswa.
+
+Tampilkan:
+- Jilid yang sedang dipelajari.
+- Halaman terakhir.
+- Perkembangan terakhir.
+- Riwayat kenaikan jilid.
+- Grafik perkembangan.
+- Catatan guru.
+
+Sediakan rekap perkembangan individual dan kelompok.
+
+---
+
+# BAGIAN 7. DASHBOARD GURU DINIYAH
+
+Guru diniyah hanya dapat melihat kelas atau kelompok yang diampunya.
+
+Buat sistem pencatatan perkembangan pembelajaran diniyah.
+
+Data pembelajaran:
+- Tanggal.
+- Kelas.
+- Mata pelajaran diniyah.
+- Materi.
+- Kompetensi yang dipelajari.
+- Nilai.
+- Catatan pembelajaran.
+- Kehadiran.
+- Evaluasi siswa.
+
+Sediakan jurnal harian pembelajaran diniyah.
+
+Buat penilaian yang dapat dikonfigurasi sesuai mata pelajaran.
+
+Contoh:
+- Fikih.
+- Akidah Akhlak.
+- Al-Qur'an Hadis.
+- Sejarah Kebudayaan Islam.
+- Bahasa Arab.
+- Materi diniyah lainnya.
+
+Tampilkan perkembangan setiap siswa berdasarkan materi dan kompetensi.
+
+---
+
+# BAGIAN 8. DASHBOARD GURU KELAS / WALI KELAS
+
+Guru kelas mempunyai akses terhadap seluruh siswa di kelas yang menjadi tanggung jawabnya.
+
+## 8.1. Perkembangan Akademik Siswa
+
+Guru kelas dapat melihat dan menginput perkembangan seluruh mata pelajaran.
+
+Data:
+- Nama siswa.
+- Mata pelajaran.
+- Nilai tugas.
+- Nilai harian.
+- Nilai praktik.
+- Nilai ujian.
+- Nilai akhir.
+- Deskripsi perkembangan.
+- Catatan guru.
+
+Buat sistem penilaian yang fleksibel.
+
+Administrator dapat mengatur:
+- Daftar mata pelajaran.
+- Bobot penilaian.
+- Komponen penilaian.
+- Kriteria ketercapaian.
+- Format deskripsi rapor.
+
+## 8.2. Jurnal Pembelajaran
+
+Guru kelas dapat mengisi jurnal harian:
+
+- Tanggal.
+- Mata pelajaran.
+- Materi pembelajaran.
+- Tujuan pembelajaran.
+- Aktivitas pembelajaran.
+- Metode pembelajaran.
+- Hasil pembelajaran.
+- Kendala.
+- Tindak lanjut.
+
+## 8.3. Laporan Harian Siswa
+
+Sediakan pencatatan:
+- Perilaku.
+- Kedisiplinan.
+- Kemandirian.
+- Kerja sama.
+- Keaktifan.
+- Tanggung jawab.
+- Kebiasaan positif.
+- Perkembangan sosial.
+- Catatan khusus.
+
+## 8.4. Laporan Kejadian Siswa
+
+Fitur khusus untuk mencatat kejadian siswa.
+
+Data:
+- Nama siswa.
+- Tanggal dan waktu kejadian.
+- Kategori kejadian.
+- Kronologi.
+- Tindakan yang dilakukan.
+- Tindak lanjut.
+- Guru pelapor.
+- Status penyelesaian.
+
+Kategori:
+- Prestasi.
+- Perilaku positif.
+- Pelanggaran kedisiplinan.
+- Konflik antarsiswa.
+- Permasalahan pembelajaran.
+- Kesehatan atau keselamatan.
+- Kejadian lainnya.
+
+Catatan kejadian sensitif hanya dapat diakses pihak yang memiliki kewenangan.
+
+Orang tua hanya menerima informasi yang telah ditandai dan disetujui untuk dibagikan.
+
+## 8.5. Penugasan Siswa
+
+Guru dapat:
+- Membuat tugas.
+- Mengunggah materi.
+- Menentukan batas pengumpulan.
+- Menentukan kelas.
+- Menentukan siswa penerima.
+- Memberikan instruksi.
+- Memberikan nilai.
+- Memberikan komentar.
+- Melihat status pengerjaan.
+
+Orang tua dapat memantau penugasan anak.
+
+---
+
+# BAGIAN 9. DASHBOARD GURU MATA PELAJARAN
+
+Guru mata pelajaran hanya dapat mengakses mata pelajaran dan kelas yang menjadi tanggung jawabnya.
+
+Fitur:
+- Daftar kelas.
+- Daftar siswa.
+- Input nilai.
+- Penilaian tugas.
+- Penilaian harian.
+- Penilaian praktik.
+- Penilaian ujian.
+- Jurnal pembelajaran.
+- Kehadiran pembelajaran.
+- Catatan perkembangan.
+- Penugasan.
+- Rekap nilai.
+
+Guru mapel tidak boleh mengubah data akademik mata pelajaran lain tanpa izin.
+
+---
+
+# BAGIAN 10. DASHBOARD ORANG TUA / WALI MURID
+
+Buat dashboard orang tua dengan tampilan paling sederhana dan informatif.
+
+Satu akun dapat digunakan untuk memantau beberapa anak.
+
+Pada halaman utama tampilkan kartu profil setiap anak.
+
+Ketika anak dipilih, tampilkan:
+
+## 10.1. Ringkasan Anak
+
+- Nama siswa.
+- Kelas.
+- Wali kelas.
+- Guru tahfiz.
+- Guru metode Ummi.
+- Status kehadiran hari ini.
+- Perkembangan akademik.
+- Notifikasi terbaru.
+
+## 10.2. Perkembangan Tahfiz
+
+Orang tua dapat melihat:
+- Surah yang sedang dihafalkan.
+- Hafalan terbaru.
+- Riwayat hafalan.
+- Murajaah.
+- Nilai kelancaran.
+- Catatan guru.
+- Hafalan yang harus diulang.
+- Grafik perkembangan.
+- Target hafalan.
+
+## 10.3. Perkembangan Metode Ummi
+
+Tampilkan:
+- Jilid saat ini.
+- Halaman terakhir.
+- Perkembangan bacaan.
+- Nilai kelancaran.
+- Catatan guru.
+- Riwayat kenaikan jilid.
+
+## 10.4. Perkembangan Akademik Umum
+
+Tampilkan:
+- Nilai semua mata pelajaran.
+- Grafik perkembangan.
+- Catatan guru.
+- Hasil evaluasi.
+- Perkembangan kompetensi.
+- Rapor semester.
+
+## 10.5. Perkembangan Diniyah
+
+Tampilkan:
+- Materi yang telah dipelajari.
+- Nilai.
+- Jurnal pembelajaran.
+- Catatan guru.
+- Perkembangan kompetensi.
+
+## 10.6. Kehadiran
+
+Tampilkan:
+- Riwayat kehadiran.
+- Jam kedatangan.
+- Jam kepulangan.
+- Keterlambatan.
+- Izin.
+- Sakit.
+- Rekap bulanan.
+
+## 10.7. Penugasan
+
+Orang tua dapat melihat:
+- Tugas terbaru.
+- Deskripsi tugas.
+- Batas pengumpulan.
+- Status tugas.
+- Nilai.
+- Catatan guru.
+
+## 10.8. Perkembangan Anak di Sekolah
+
+Buat timeline perkembangan anak yang menampilkan:
+- Prestasi.
+- Perkembangan positif.
+- Aktivitas pembelajaran.
+- Kegiatan sekolah.
+- Catatan guru yang dibagikan.
+- Dokumentasi kegiatan jika tersedia.
+
+Privasi siswa harus dijaga. Orang tua hanya dapat melihat data anak yang terhubung dengan akunnya.
+
+---
+
+# BAGIAN 11. DASHBOARD KEPALA SEKOLAH
+
+Kepala sekolah memiliki akses membaca seluruh laporan akademik dan perkembangan siswa.
+
+Buat dashboard eksekutif.
+
+Tampilkan:
+
+- Total siswa.
+- Total guru.
+- Jumlah kelas.
+- Statistik kehadiran.
+- Statistik perkembangan tahfiz.
+- Statistik metode Ummi.
+- Statistik akademik umum.
+- Statistik diniyah.
+- Perkembangan siswa per kelas.
+- Perkembangan siswa per guru.
+- Grafik capaian akademik.
+- Laporan bulanan guru.
+- Status pengumpulan modul ajar.
+- Status laporan perkembangan siswa.
+
+Kepala sekolah dapat:
+- Melihat laporan seluruh guru.
+- Melihat perkembangan individu siswa.
+- Membandingkan capaian antarkelas.
+- Memantau ketercapaian target akademik.
+- Memberikan catatan evaluasi.
+- Memberikan persetujuan laporan.
+- Mengunduh laporan PDF dan Excel.
+
+Kepala sekolah tidak otomatis memiliki hak mengubah seluruh data operasional. Pengubahan harus mengikuti kewenangan yang diberikan.
+
+---
+
+# BAGIAN 12. DASHBOARD KOORDINATOR
+
+Buat dashboard khusus koordinator.
+
+Jenis koordinator:
+
+1. Koordinator Tahfiz.
+2. Koordinator Metode Ummi.
+3. Koordinator Diniyah.
+4. Koordinator Akademik.
+
+Setiap koordinator hanya dapat mengakses data sesuai bidang tanggung jawabnya.
+
+## Koordinator Tahfiz
+
+- Melihat perkembangan seluruh kelompok tahfiz.
+- Melihat perkembangan setiap guru.
+- Melihat target hafalan.
+- Memantau pencapaian siswa.
+- Melihat siswa yang membutuhkan perhatian.
+- Mengevaluasi laporan guru.
+- Membuat laporan bulanan tahfiz.
+
+## Koordinator Metode Ummi
+
+- Memantau seluruh kelompok Ummi.
+- Memantau perkembangan jilid.
+- Memantau kenaikan jilid.
+- Melihat evaluasi siswa.
+- Memantau perkembangan guru.
+- Membuat laporan bulanan.
+
+## Koordinator Diniyah
+
+- Memantau seluruh pembelajaran diniyah.
+- Memantau jurnal guru.
+- Memantau nilai siswa.
+- Memantau materi pembelajaran.
+- Membuat evaluasi pembelajaran.
+- Membuat laporan bulanan.
+
+## Koordinator Akademik
+
+- Memantau seluruh mata pelajaran.
+- Memantau jurnal pembelajaran.
+- Memantau nilai.
+- Memantau penugasan.
+- Memantau ketercapaian kurikulum.
+- Membuat laporan akademik bulanan.
+
+---
+
+# BAGIAN 13. SISTEM KOMUNIKASI GURU DAN ORANG TUA
+
+Bangun fitur komunikasi internal yang terintegrasi.
+
+Setiap guru dapat berkomunikasi dengan orang tua siswa yang menjadi tanggung jawabnya.
+
+Orang tua dapat:
+- Mengirim pertanyaan.
+- Memberikan saran.
+- Menyampaikan informasi.
+- Mengonfirmasi catatan guru.
+- Berdiskusi mengenai perkembangan anak.
+
+Guru yang dapat dihubungi:
+- Wali kelas.
+- Guru tahfiz.
+- Guru metode Ummi.
+- Guru diniyah.
+- Guru mata pelajaran sesuai kebijakan sekolah.
+
+Fitur komunikasi:
+- Percakapan pribadi.
+- Riwayat pesan.
+- Timestamp.
+- Status pesan terkirim dan dibaca.
+- Notifikasi pesan baru.
+- Lampiran dokumen atau gambar.
+- Pencarian percakapan.
+
+Sediakan kategori komunikasi:
+- Akademik.
+- Tahfiz.
+- Metode Ummi.
+- Diniyah.
+- Kehadiran.
+- Perilaku.
+- Konsultasi.
+- Lainnya.
+
+Buat fitur komunikasi yang profesional dan sopan.
+
+Tambahkan pengaturan jam komunikasi agar guru tidak terganggu di luar jam kerja.
+
+Percakapan hanya dapat diakses oleh pihak yang terlibat dan administrator yang secara khusus diberi kewenangan.
+
+---
+
+# BAGIAN 14. LAPORAN BULANAN GURU
+
+Setiap guru wajib dapat membuat laporan bulanan.
+
+Buat menu Laporan Bulanan Guru.
+
+Jenis laporan:
+
+1. Laporan pembelajaran.
+2. Laporan perkembangan siswa.
+3. Laporan tahfiz.
+4. Laporan metode Ummi.
+5. Laporan diniyah.
+6. Laporan akademik.
+7. Laporan jurnal pembelajaran.
+8. Laporan penugasan.
+9. Laporan kendala pembelajaran.
+10. Laporan tindak lanjut.
+
+Form laporan memuat:
+
+- Nama guru.
+- Bidang tugas.
+- Kelas atau kelompok.
+- Bulan.
+- Tahun.
+- Kegiatan yang telah dilakukan.
+- Capaian pembelajaran.
+- Perkembangan siswa.
+- Siswa yang membutuhkan pendampingan.
+- Kendala.
+- Solusi.
+- Rencana tindak lanjut.
+- Lampiran.
+
+Workflow:
+
+Guru membuat laporan → menyimpan draft → mengirim laporan → koordinator melakukan pemeriksaan sesuai bidang → kepala sekolah menerima dan mengevaluasi.
+
+Sediakan status:
+- Draft.
+- Dikirim.
+- Dalam Pemeriksaan.
+- Perlu Revisi.
+- Disetujui.
+- Diarsipkan.
+
+Guru dapat mengunduh salinan laporan.
+
+---
+
+# BAGIAN 15. PENGELOLAAN MODUL AJAR DAN GOOGLE DRIVE
+
+Buat menu Dokumen Pembelajaran.
+
+Guru dapat mengunggah:
+- Modul ajar.
+- RPP atau perangkat pembelajaran.
+- ATP.
+- Silabus.
+- Bahan ajar.
+- Kisi-kisi.
+- Soal evaluasi.
+- Materi pembelajaran.
+- Dokumen pendukung.
+- Laporan perkembangan siswa.
+
+## Integrasi Google Drive
+
+Gunakan Google Drive API dan OAuth 2.0.
+
+Sediakan koneksi Google Drive yang aman.
+
+Fitur:
+- Menghubungkan akun Google yang diotorisasi sekolah.
+- Memilih folder penyimpanan.
+- Membuat folder berdasarkan tahun ajaran.
+- Membuat folder berdasarkan semester.
+- Membuat folder berdasarkan bidang akademik.
+- Membuat folder berdasarkan guru.
+- Mengunggah file.
+- Melihat daftar dokumen.
+- Membuka dokumen melalui Google Drive.
+- Mengunduh dokumen.
+- Melihat riwayat unggahan.
+
+Struktur folder yang direkomendasikan:
+
+AL IKHLASH ACADEMIC SYSTEM
+├── Tahun Ajaran
+│   ├── Semester Ganjil
+│   │   ├── Akademik
+│   │   ├── Tahfiz
+│   │   ├── Metode Ummi
+│   │   ├── Diniyah
+│   │   └── Laporan Guru
+│   └── Semester Genap
+│       ├── Akademik
+│       ├── Tahfiz
+│       ├── Metode Ummi
+│       ├── Diniyah
+│       └── Laporan Guru
+
+Penting:
+Jangan hanya membuat tombol simulasi upload. Implementasikan integrasi API secara nyata menggunakan OAuth dan backend yang aman.
+
+Jika koneksi Google Drive belum tersedia, tampilkan status belum terhubung dan instruksi konfigurasi.
+
+Simpan metadata file pada database dan gunakan Google Drive untuk penyimpanan dokumen.
+
+---
+
+# BAGIAN 16. SISTEM RAPOR DAN LAPORAN SISWA
+
+Buat sistem laporan perkembangan siswa yang terintegrasi.
+
+Jenis laporan:
+
+1. Rapor akademik.
+2. Laporan perkembangan tahfiz.
+3. Laporan perkembangan metode Ummi.
+4. Laporan diniyah.
+5. Rekap kehadiran.
+6. Laporan karakter dan perilaku.
+7. Catatan perkembangan individual.
+
+Buat tampilan rapor profesional.
+
+Setiap laporan dapat:
+- Dilihat secara online.
+- Dicetak.
+- Diekspor ke PDF.
+- Diarsipkan.
+- Dibagikan kepada orang tua melalui akun masing-masing.
+
+Gunakan format periode dan tahun ajaran yang jelas.
+
+---
+
+# BAGIAN 17. NOTIFIKASI
+
+Bangun sistem notifikasi terintegrasi.
+
+Notifikasi untuk orang tua:
+- Anak berhasil melakukan absensi.
+- Anak terlambat.
+- Ada catatan perkembangan baru.
+- Ada hafalan baru.
+- Ada hafalan yang perlu diulang.
+- Ada perkembangan jilid Ummi.
+- Ada nilai baru.
+- Ada tugas baru.
+- Ada pesan guru.
+- Ada laporan bulanan atau rapor yang diterbitkan.
+
+Notifikasi guru:
+- Pesan orang tua.
+- Jadwal mengajar.
+- Tugas laporan bulanan.
+- Pengingat pengumpulan modul ajar.
+- Pengingat jurnal pembelajaran.
+- Informasi dari kepala sekolah atau koordinator.
+
+Notifikasi administrator:
+- Akun baru.
+- Aktivitas penting.
+- Permintaan reset password.
+- Koneksi Google Drive bermasalah.
+- Kegagalan proses sistem.
+
+Sediakan pusat notifikasi dengan fitur tandai sudah dibaca.
+
+---
+
+# BAGIAN 18. KALENDER AKADEMIK DAN JADWAL
+
+Buat menu kalender akademik.
+
+Fitur:
+- Kalender sekolah.
+- Kalender ujian.
+- Kalender kegiatan tahfiz.
+- Jadwal pembelajaran.
+- Jadwal kegiatan diniyah.
+- Jadwal rapat guru.
+- Hari libur.
+- Kegiatan khusus.
+- Agenda sekolah.
+
+Setiap pengguna hanya melihat informasi yang relevan dengan perannya.
+
+---
+
+# BAGIAN 19. DATABASE DAN ARSITEKTUR TEKNIS
+
+Gunakan arsitektur full-stack modern.
+
+Rekomendasi teknologi:
+
+Frontend:
+- React.
+- TypeScript.
+- Tailwind CSS.
+- Component-based architecture.
+- Responsive design.
+- PWA.
+
+Backend:
+- Node.js.
+- API terstruktur.
+- Server-side validation.
+- Authentication dan authorization.
+
+Database:
+- PostgreSQL atau Supabase PostgreSQL.
+- Gunakan relasi database yang benar.
+- Gunakan foreign keys.
+- Gunakan indexing.
+- Gunakan transaksi untuk proses penting.
+
+Autentikasi:
+- Supabase Auth atau sistem autentikasi aman setara.
+- Role-Based Access Control.
+- Row Level Security.
+- Secure password hashing.
+- Session management.
+
+Penyimpanan:
+- Supabase Storage untuk file aplikasi.
+- Google Drive API untuk dokumen pembelajaran.
+
+Buat database yang setidaknya memiliki tabel:
+
+1. users
+2. profiles
+3. roles
+4. permissions
+5. user_roles
+6. students
+7. parents
+8. parent_students
+9. teachers
+10. academic_years
+11. semesters
+12. classes
+13. class_students
+14. subjects
+15. teacher_assignments
+16. schedules
+17. attendance_records
+18. attendance_events
+19. tahfiz_groups
+20. tahfiz_assignments
+21. tahfiz_records
+22. ummi_groups
+23. ummi_assignments
+24. ummi_records
+25. diniyah_groups
+26. diniyah_assignments
+27. diniyah_records
+28. grades
+29. grade_components
+30. learning_journals
+31. student_daily_reports
+32. student_incidents
+33. assignments
+34. assignment_submissions
+35. monthly_reports
+36. report_approvals
+37. conversations
+38. messages
+39. notifications
+40. learning_documents
+41. google_drive_connections
+42. calendar_events
+43. audit_logs
+
+Buat relasi antar tabel secara benar.
+
+Setiap data akademik harus memiliki:
+- Identitas siswa.
+- Tahun ajaran.
+- Semester jika relevan.
+- Identitas guru penginput.
+- Waktu pencatatan.
+- Riwayat perubahan.
+
+Jangan menyimpan data yang sama secara berulang tanpa kebutuhan.
+
+Jangan menggunakan localStorage sebagai database utama.
+
+Gunakan database persisten agar data tetap tersedia setelah logout, pergantian perangkat, atau browser ditutup.
+
+---
+
+# BAGIAN 20. KEAMANAN DAN PRIVASI
+
+Aplikasi menyimpan informasi anak-anak sehingga keamanan merupakan prioritas utama.
+
+Terapkan:
+
+- RBAC.
+- Row Level Security.
+- Validasi sisi server.
+- Validasi input.
+- Proteksi SQL injection.
+- Proteksi XSS.
+- Proteksi CSRF sesuai arsitektur.
+- Rate limiting.
+- Secure session.
+- Password hashing.
+- Audit log.
+- Backup database.
+- Pembatasan file upload.
+- Pembatasan akses dokumen.
+- Pengelolaan token Google secara aman.
+
+Ketentuan akses:
+
+Orang tua hanya boleh mengakses anak yang terhubung dengan akunnya.
+
+Guru hanya dapat mengakses siswa yang menjadi tanggung jawabnya.
+
+Guru mapel hanya dapat mengakses mata pelajaran dan kelas yang ditugaskan.
+
+Guru piket hanya dapat menjalankan fungsi operasional absensi sesuai izin.
+
+Koordinator hanya dapat mengakses bidang koordinasinya.
+
+Kepala sekolah dapat membaca laporan seluruh bidang.
+
+Administrator mempunyai akses penuh sesuai kebijakan sekolah.
+
+Semua akses harus diverifikasi di backend, bukan hanya menyembunyikan menu pada frontend.
+
+Catat aktivitas penting pada audit log.
+
+---
+
+# BAGIAN 21. FITUR PENCARIAN DAN FILTER
+
+Sediakan pencarian global dan filter pada setiap modul.
+
+Filter berdasarkan:
+- Tahun ajaran.
+- Semester.
+- Kelas.
+- Nama siswa.
+- Nama guru.
+- Mata pelajaran.
+- Kelompok tahfiz.
+- Kelompok Ummi.
+- Bidang diniyah.
+- Tanggal.
+- Bulan.
+- Status.
+
+Sediakan pagination untuk tabel dengan jumlah data besar.
+
+---
+
+# BAGIAN 22. EKSPOR DAN CETAK LAPORAN
+
+Sediakan:
+- Ekspor PDF.
+- Ekspor Excel.
+- Ekspor CSV jika diperlukan.
+- Cetak langsung.
+
+Format laporan harus profesional.
+
+Gunakan kop sekolah yang dapat diatur administrator.
+
+Sediakan identitas:
+- Logo sekolah.
+- Nama sekolah.
+- Alamat sekolah.
+- Tahun ajaran.
+- Semester.
+- Nama siswa atau guru.
+- Tanggal pembuatan laporan.
+
+---
+
+# BAGIAN 23. STRUKTUR MENU APLIKASI
+
+Buat sidebar dinamis berdasarkan role.
+
+Menu administrator:
+- Dashboard.
+- Data Siswa.
+- Data Guru.
+- Data Orang Tua.
+- Manajemen Akun.
+- Data Kelas.
+- Mata Pelajaran.
+- Tahun Ajaran.
+- Penugasan Guru.
+- Absensi.
+- Akademik.
+- Tahfiz.
+- Metode Ummi.
+- Diniyah.
+- Laporan.
+- Dokumen.
+- Google Drive.
+- Komunikasi.
+- Kalender.
+- Pengaturan.
+- Audit Log.
+
+Menu guru:
+- Dashboard.
+- Siswa Saya.
+- Pembelajaran.
+- Jurnal.
+- Penilaian.
+- Penugasan.
+- Perkembangan Siswa.
+- Laporan Bulanan.
+- Modul Ajar.
+- Komunikasi.
+- Notifikasi.
+
+Menu guru piket:
+- Dashboard.
+- Scan Barcode.
+- Absensi Manual.
+- Absensi Kedatangan.
+- Absensi Kepulangan.
+- Rekap Kehadiran.
+
+Menu orang tua:
+- Dashboard Anak.
+- Perkembangan Anak.
+- Tahfiz.
+- Metode Ummi.
+- Diniyah.
+- Akademik.
+- Penugasan.
+- Kehadiran.
+- Laporan / Rapor.
+- Komunikasi Guru.
+- Kalender.
+- Notifikasi.
+
+Menu kepala sekolah:
+- Dashboard Eksekutif.
+- Data Siswa.
+- Perkembangan Akademik.
+- Perkembangan Tahfiz.
+- Perkembangan Ummi.
+- Perkembangan Diniyah.
+- Kehadiran.
+- Laporan Guru.
+- Dokumen.
+- Evaluasi.
+- Kalender.
+
+Menu koordinator:
+- Dashboard.
+- Data Kelompok.
+- Data Siswa.
+- Perkembangan Bidang.
+- Monitoring Guru.
+- Laporan.
+- Evaluasi.
+- Dokumen.
+
+---
+
+# BAGIAN 24. PENGALAMAN PENGGUNA
+
+Pastikan aplikasi mudah dipahami oleh pengguna yang tidak memiliki latar belakang teknologi.
+
+Gunakan:
+- Bahasa Indonesia yang sederhana.
+- Label tombol yang jelas.
+- Ikon yang mudah dipahami.
+- Form yang tidak terlalu panjang.
+- Dropdown pencarian.
+- Autocomplete.
+- Konfirmasi sebelum menghapus.
+- Notifikasi berhasil atau gagal.
+- Empty state yang informatif.
+- Loading indicator.
+- Skeleton loading.
+- Pesan kesalahan yang jelas.
+
+Buat fitur simpan draft agar guru tidak kehilangan data ketika mengisi laporan.
+
+Sediakan konfirmasi sebelum mengirim laporan final.
+
+Sediakan fitur pencarian cepat siswa.
+
+Utamakan efisiensi input data karena guru akan menggunakan aplikasi ini setiap hari.
+
+---
+
+# BAGIAN 25. DASHBOARD VISUAL
+
+Setiap dashboard harus memiliki desain yang berbeda sesuai kebutuhan role.
+
+Gunakan:
+- Statistic cards.
+- Line charts.
+- Bar charts.
+- Progress bars.
+- Activity timeline.
+- Data tables.
+- Calendar widgets.
+- Notification cards.
+
+Dashboard orang tua harus lebih visual dan sederhana.
+
+Dashboard administrator dan kepala sekolah harus lebih informatif serta berorientasi pada monitoring.
+
+Dashboard guru harus berorientasi pada aktivitas harian dan kecepatan input data.
+
+---
+
+# BAGIAN 26. PENGATURAN SEKOLAH
+
+Buat menu pengaturan untuk:
+- Identitas sekolah.
+- Logo.
+- Alamat.
+- Tahun ajaran aktif.
+- Semester aktif.
+- Jam sekolah.
+- Jam kedatangan.
+- Jam kepulangan.
+- Kalender akademik.
+- Komponen penilaian.
+- Skala nilai.
+- Format rapor.
+- Pengaturan notifikasi.
+- Integrasi Google Drive.
+- Pengaturan keamanan.
+- Pengaturan hak akses.
+
+---
+
+# BAGIAN 27. IMPLEMENTASI DAN KUALITAS APLIKASI
+
+PENTING:
+
+Jangan membuat aplikasi hanya berupa UI statis.
+
+Semua menu yang ditampilkan harus mempunyai fungsi nyata.
+
+Semua tombol harus bekerja.
+
+Semua formulir harus dapat menyimpan data ke database.
+
+Semua data harus saling terhubung.
+
+Lakukan pengujian terhadap:
+1. Login setiap role.
+2. Perbedaan hak akses.
+3. Input dan perubahan data siswa.
+4. Input absensi barcode.
+5. Absensi manual.
+6. Input hafalan tahfiz.
+7. Input perkembangan Ummi.
+8. Input nilai diniyah.
+9. Input nilai akademik.
+10. Input jurnal.
+11. Input laporan kejadian.
+12. Penugasan siswa.
+13. Komunikasi guru dan orang tua.
+14. Laporan bulanan.
+15. Unggah dokumen.
+16. Integrasi Google Drive.
+17. Ekspor PDF.
+18. Ekspor Excel.
+19. Tampilan mobile.
+20. Keamanan akses data.
+
+Buat data dummy untuk keperluan demonstrasi, tetapi pisahkan dengan jelas dari data produksi.
+
+Jangan menampilkan data contoh sebagai data sekolah yang sebenarnya.
+
+Buat halaman error, loading, dan empty state.
+
+Pastikan aplikasi berjalan stabil dan tidak mengalami error ketika berpindah menu.
+
+---
+
+# BAGIAN 28. TAHAPAN PEMBANGUNAN
+
+Bangun aplikasi secara bertahap dengan urutan berikut:
+
+FASE 1:
+- Design system.
+- Login.
+- Autentikasi.
+- Role dan permission.
+- Dashboard utama.
+- Database.
+- Data master.
+
+FASE 2:
+- Data siswa.
+- Data guru.
+- Data orang tua.
+- Manajemen kelas.
+- Penugasan guru.
+
+FASE 3:
+- Absensi barcode.
+- Absensi manual.
+- Absensi kepulangan.
+- Rekap kehadiran.
+
+FASE 4:
+- Modul tahfiz.
+- Modul metode Ummi.
+- Modul diniyah.
+- Modul akademik umum.
+
+FASE 5:
+- Dashboard orang tua.
+- Perkembangan siswa.
+- Rapor.
+- Penugasan.
+
+FASE 6:
+- Komunikasi guru dan orang tua.
+- Notifikasi.
+- Laporan bulanan.
+
+FASE 7:
+- Integrasi Google Drive.
+- Dokumen pembelajaran.
+- Ekspor PDF dan Excel.
+
+FASE 8:
+- Dashboard kepala sekolah.
+- Dashboard koordinator.
+- Monitoring dan evaluasi.
+
+FASE 9:
+- Pengujian.
+- Optimasi.
+- Keamanan.
+- PWA.
+- Deployment.
+
+Jangan mengorbankan fungsi inti hanya untuk mengejar tampilan.
+
+---
+
+# INSTRUKSI AKHIR
+
+Mulailah dengan membangun AL IKHLASH ACADEMIC SYSTEM sebagai aplikasi web full-stack yang siap dikembangkan dan digunakan sekolah.
+
+Prioritaskan sistem autentikasi, database, hak akses, data master, dan seluruh workflow akademik.
+
+Buat struktur kode yang rapi, modular, reusable, scalable, dan mudah dipelihara.
+
+Jangan membuat tombol yang hanya menjadi dekorasi.
+
+Jangan menggunakan data hardcoded sebagai pengganti database untuk fitur produksi.
+
+Jika membutuhkan API key, OAuth Client ID, Supabase URL, Supabase Anon Key, Google Drive API, atau konfigurasi eksternal lainnya, buat panduan konfigurasi dan gunakan environment variables.
+
+Jangan pernah menampilkan secret key di frontend.
+
+Jika ada integrasi yang belum dikonfigurasi, tampilkan status konfigurasi dengan jelas dan jangan berpura-pura bahwa integrasi telah berhasil.
+
+Hasil akhir yang diharapkan adalah sebuah sistem informasi akademik terpadu untuk SD Islam Tahfizhul Qur'an Al Ikhlash yang profesional, modern, aman, mudah digunakan, responsif, dan dapat dikembangkan dalam jangka panjang.
+
+**BUILD THE REAL APPLICATION, NOT JUST THE MOCKUP.**

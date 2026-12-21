@@ -1,0 +1,764 @@
+import {
+  ROLE_LABELS,
+  type ClassRoom,
+  type CoordinatorRole,
+  type DutyScheduleItem,
+  type ManagedUser,
+  type SchoolMessage,
+  type Student,
+  type Teacher,
+  type TeacherAccessType,
+  type TeacherAssignment,
+  type UserRole,
+} from '../types';
+import {
+  buildAutoStudentAccount,
+  buildAutoTeacherAccount,
+  DEFAULT_STUDENT_PASSWORD,
+  DEFAULT_TEACHER_PASSWORD,
+} from './demoAuth';
+import { ALL_DAYS, matchesTeacherName } from './academic';
+
+export function normalizeIndonesianPhone(phone: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('62')) return digits;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+export function buildWhatsAppCredentialsMessage(params: {
+  recipientName: string;
+  username: string;
+  password: string;
+  schoolName: string;
+  roleLabel: string;
+}): string {
+  return [
+    `Assalamu'alaikum ${params.recipientName},`,
+    '',
+    `Berikut informasi akun ${params.roleLabel} Anda untuk ${params.schoolName}:`,
+    `• Username: ${params.username}`,
+    `• Password Awal: ${params.password}`,
+    '',
+    'Demi keamanan, saat pertama kali masuk Anda akan diminta mengganti password awal.',
+    'Terima kasih. Wassalamu\'alaikum warahmatullahi wabarakatuh.',
+  ].join('\n');
+}
+
+export function buildWhatsAppUrl(phone: string, text: string): string {
+  const normalized = normalizeIndonesianPhone(phone);
+  const encoded = encodeURIComponent(text);
+  if (!normalized) return `https://wa.me/?text=${encoded}`;
+  return `https://wa.me/${normalized}?text=${encoded}`;
+}
+
+export function findManagedUserForStudent(
+  student: Student,
+  users: ManagedUser[],
+): ManagedUser | undefined {
+  const idMatch = users.find(
+    (u) => u.category === 'siswa' && (u.linkedStudentIds?.includes(student.id) || u.id === `usr_stu_${student.id}`),
+  );
+  if (idMatch) return idMatch;
+  const expected = ((student.nisn || '').trim() || student.nis.trim()).toLowerCase();
+  if (!expected) return undefined;
+  return users.find(
+    (u) => u.category === 'siswa' && u.username.trim().toLowerCase() === expected,
+  );
+}
+
+export function findManagedUserForTeacher(
+  teacher: Teacher,
+  users: ManagedUser[],
+): ManagedUser | undefined {
+  const idMatch = users.find(
+    (u) => (u.category === 'guru' || u.category === 'koordinator') && u.id === `usr_tch_${teacher.id}`,
+  );
+  if (idMatch) return idMatch;
+  const lowerName = teacher.name.trim().toLowerCase();
+  const lowerEmail = (teacher.email || '').trim().toLowerCase();
+  return users.find((u) => {
+    if (u.category !== 'guru' && u.category !== 'koordinator') return false;
+    if (lowerEmail && (u.email || '').trim().toLowerCase() === lowerEmail) return true;
+    return u.displayName.trim().toLowerCase() === lowerName;
+  });
+}
+
+export function syncMissingManagedAccounts(
+  students: Student[],
+  teachers: Teacher[],
+  existingUsers: ManagedUser[],
+  ownerId: string,
+): { users: ManagedUser[]; addedCount: number } {
+  const next = [...existingUsers];
+  const takenUsernames = new Set(next.map((u) => u.username.trim().toLowerCase()));
+  let addedCount = 0;
+
+  for (const stu of students) {
+    if (findManagedUserForStudent(stu, next)) continue;
+    const acc = buildAutoStudentAccount({
+      studentId: stu.id,
+      name: stu.name,
+      nisn: stu.nisn,
+      nis: stu.nis,
+      parentEmail: stu.parentEmail,
+      existingUsernames: Array.from(takenUsernames),
+      ownerId: stu.ownerId || ownerId,
+    });
+    next.push(acc);
+    takenUsernames.add(acc.username.trim().toLowerCase());
+    addedCount += 1;
+  }
+
+  for (const tch of teachers) {
+    if (findManagedUserForTeacher(tch, next)) continue;
+    const acc = buildAutoTeacherAccount({
+      teacherId: tch.id,
+      name: tch.name,
+      email: tch.email,
+      position: tch.position,
+      teachingFields: tch.teachingFields,
+      existingUsernames: Array.from(takenUsernames),
+      ownerId: tch.ownerId || ownerId,
+    });
+    next.push(acc);
+    takenUsernames.add(acc.username.trim().toLowerCase());
+    addedCount += 1;
+  }
+
+  return { users: next, addedCount };
+}
+
+export function getStudentCredentials(
+  student: Student,
+  users: ManagedUser[],
+): { username: string; password: string } {
+  const matched = findManagedUserForStudent(student, users);
+  if (matched) return { username: matched.username, password: matched.password };
+  return {
+    username: (student.nisn || '').trim() || student.nis.trim() || student.id,
+    password: DEFAULT_STUDENT_PASSWORD,
+  };
+}
+
+export function getTeacherCredentials(
+  teacher: Teacher,
+  users: ManagedUser[],
+): { username: string; password: string } {
+  const matched = findManagedUserForTeacher(teacher, users);
+  if (matched) return { username: matched.username, password: matched.password };
+  const short = teacher.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'guru';
+  return { username: short, password: DEFAULT_TEACHER_PASSWORD };
+}
+
+export function isSchoolWideMessage(msg: Pick<SchoolMessage, 'category' | 'isSchoolWide'>): boolean {
+  return Boolean(msg.isSchoolWide) || msg.category === 'Informasi Sekolah';
+}
+
+export function filterMessagesForRole(params: {
+  messages: SchoolMessage[];
+  activeRole: UserRole;
+  actorName: string;
+  scopedStudentNames: Set<string>;
+  diniyahClasses?: string[];
+}): SchoolMessage[] {
+  const { messages, activeRole, actorName, scopedStudentNames, diniyahClasses = [] } = params;
+  const actorLower = (actorName || '').trim().toLowerCase();
+  const diniyahClassSet = new Set(diniyahClasses.map((c) => c.trim().toLowerCase()));
+
+  if (activeRole === 'administrator' || activeRole === 'kepala_sekolah') {
+    return messages;
+  }
+
+  return messages.filter((msg) => {
+    // Informasi Sekolah from Admin / Kepala Sekolah is visible to ALL users
+    if (isSchoolWideMessage(msg)) return true;
+
+    const targetName = (msg.studentName || '').trim().toLowerCase();
+    const isOwnMessage = actorLower && (msg.senderName || '').trim().toLowerCase() === actorLower;
+    if (isOwnMessage) return true;
+
+    if (activeRole === 'orang_tua') {
+      return Boolean(targetName && scopedStudentNames.has(targetName));
+    }
+
+    if (activeRole === 'guru_kelas') {
+      return Boolean(targetName && scopedStudentNames.has(targetName));
+    }
+
+    if (activeRole === 'guru_tahfiz') {
+      return (
+        msg.category === 'Tahfiz' &&
+        (scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName))
+      );
+    }
+
+    if (activeRole === 'guru_ummi') {
+      return (
+        msg.category === 'Metode Ummi' &&
+        (scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName))
+      );
+    }
+
+    if (activeRole === 'guru_diniyah') {
+      if (msg.category !== 'Diniyah') return false;
+      if (msg.targetClass && diniyahClassSet.size > 0) {
+        return diniyahClassSet.has(msg.targetClass.trim().toLowerCase());
+      }
+      return scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName);
+    }
+
+    if (activeRole === 'guru_mapel') {
+      return msg.category === 'Akademik' || msg.category === 'Konsultasi' || msg.category === 'Kehadiran';
+    }
+
+    if (activeRole === 'koordinator_tahfiz') {
+      return msg.category === 'Tahfiz' || msg.category === 'Konsultasi';
+    }
+    if (activeRole === 'koordinator_ummi') {
+      return msg.category === 'Metode Ummi' || msg.category === 'Konsultasi';
+    }
+    if (activeRole === 'koordinator_diniyah') {
+      return msg.category === 'Diniyah' || msg.category === 'Konsultasi';
+    }
+
+    return true;
+  });
+}
+
+export function matchStudentsForPortal(
+  students: Student[],
+  query: string,
+): { students: Student[]; matchedClass: string | null } {
+  const q = query.trim().toLowerCase();
+  if (!q) return { students, matchedClass: null };
+
+  const uniqueClasses = Array.from(new Set(students.map((s) => s.className).filter(Boolean)));
+  const exactClass = uniqueClasses.find((c) => c.toLowerCase() === q);
+  if (exactClass) {
+    return {
+      students: students.filter((s) => s.className.toLowerCase() === exactClass.toLowerCase()),
+      matchedClass: exactClass,
+    };
+  }
+
+  const matches = students.filter(
+    (s) =>
+      s.name.toLowerCase().includes(q) ||
+      (s.nisn || '').toLowerCase().includes(q) ||
+      (s.nis || '').toLowerCase().includes(q) ||
+      (s.className || '').toLowerCase().includes(q),
+  );
+
+  const distinctMatchedClasses = Array.from(new Set(matches.map((s) => s.className).filter(Boolean)));
+  const allMatchByClass =
+    matches.length > 0 &&
+    distinctMatchedClasses.length === 1 &&
+    distinctMatchedClasses[0].toLowerCase().includes(q);
+
+  return {
+    students: matches,
+    matchedClass: allMatchByClass ? distinctMatchedClasses[0] : null,
+  };
+}
+
+/**
+ * Synchronizes active Jadwal Piket entries directly into teacher ManagedUser accounts.
+ * - Teachers with ≥1 active duty schedule automatically receive `guru_piket` in `teacherAccesses`.
+ * - Teachers with 0 active duty schedules have `guru_piket` removed (while preserving their other teaching roles).
+ */
+export function syncDutySchedulesToManagedUsers(
+  dutySchedules: DutyScheduleItem[],
+  teachers: Teacher[],
+  users: ManagedUser[],
+): { users: ManagedUser[]; changedCount: number } {
+  const activeSchedules = dutySchedules.filter((d) => d.active !== false && d.days.length > 0);
+  let changedCount = 0;
+
+  const next = users.map((u) => {
+    if (u.category !== 'guru') return u;
+    const matchedTeacher = teachers.find(
+      (t) =>
+        u.id === `usr_tch_${t.id}` ||
+        (u.email && t.email && u.email.toLowerCase() === t.email.toLowerCase()) ||
+        matchesTeacherName(u.displayName, t.name),
+    );
+    const myDuties = activeSchedules.filter(
+      (d) =>
+        (matchedTeacher && d.teacherId && d.teacherId === matchedTeacher.id) ||
+        matchesTeacherName(d.teacherName, u.displayName),
+    );
+    const hasActiveDuty = myDuties.length > 0;
+    const currentAccesses =
+      Array.isArray(u.teacherAccesses) && u.teacherAccesses.length > 0
+        ? [...u.teacherAccesses]
+        : u.teacherAccess
+          ? [u.teacherAccess]
+          : ['guru_umum' as const];
+
+    const alreadyHasPiket = currentAccesses.includes('guru_piket');
+    let nextAccesses = currentAccesses;
+    if (hasActiveDuty && !alreadyHasPiket) {
+      nextAccesses = [...currentAccesses, 'guru_piket'];
+    } else if (!hasActiveDuty && alreadyHasPiket) {
+      const stripped = currentAccesses.filter((a) => a !== 'guru_piket');
+      nextAccesses = stripped.length > 0 ? stripped : ['guru_umum'];
+    }
+
+    const dutyDays = Array.from(new Set(myDuties.flatMap((d) => d.days))).sort(
+      (a, b) => ALL_DAYS.indexOf(a) - ALL_DAYS.indexOf(b),
+    );
+    const baseNote = (u.scheduleNote || '')
+      .replace(/\s*·?\s*Piket:?\s*[^·]+/gi, '')
+      .replace(/^Piket:?\s*[^·]+/gi, '')
+      .trim();
+    const dutyTag = dutyDays.length > 0 ? `Piket: ${dutyDays.join(', ')}` : '';
+    const nextNote = [baseNote, dutyTag].filter(Boolean).join(' · ');
+
+    const accessesChanged =
+      nextAccesses.length !== currentAccesses.length ||
+      nextAccesses.some((a, i) => a !== currentAccesses[i]);
+    const noteChanged = nextNote !== (u.scheduleNote || '');
+
+    if (!accessesChanged && !noteChanged) return u;
+    changedCount += 1;
+    return {
+      ...u,
+      teacherAccesses: nextAccesses,
+      teacherAccess: nextAccesses[0],
+      scheduleNote: nextNote,
+    };
+  });
+
+  return { users: next, changedCount };
+}
+
+export function isCoordinatorRole(role: UserRole): role is CoordinatorRole {
+  return role.startsWith('koordinator_');
+}
+
+export function getEffectiveAssignmentRoles(asg: TeacherAssignment): TeacherAccessType[] {
+  if (Array.isArray(asg.selectedRoles) && asg.selectedRoles.length > 0) {
+    return Array.from(new Set(asg.selectedRoles));
+  }
+  switch (asg.roleType) {
+    case 'guru_kelas':
+      return ['guru_umum'];
+    case 'guru_mapel':
+      return ['guru_mapel'];
+    case 'guru_diniyah':
+      return ['guru_diniyah'];
+    case 'guru_tahfiz':
+      return ['guru_tahfiz'];
+    case 'guru_ummi':
+      return ['guru_ummi'];
+    case 'guru_piket':
+      return ['guru_piket'];
+    default:
+      if (isCoordinatorRole(asg.roleType)) {
+        return ['koordinator'];
+      }
+      return [];
+  }
+}
+
+export function getEffectiveAssignmentCoordinatorRoles(asg: TeacherAssignment): CoordinatorRole[] {
+  if (Array.isArray(asg.coordinatorRoles) && asg.coordinatorRoles.length > 0) {
+    return Array.from(new Set(asg.coordinatorRoles));
+  }
+  if (isCoordinatorRole(asg.roleType)) {
+    return [asg.roleType];
+  }
+  return [];
+}
+
+export function formatTeacherAssignmentSummary(asg: Partial<TeacherAssignment>): string {
+  const roles = asg.selectedRoles ?? [];
+  const parts: string[] = [];
+  if (roles.includes('guru_umum') && asg.homeroomClassName) {
+    parts.push(`Wali ${asg.homeroomClassName}`);
+  }
+  if (roles.includes('guru_mapel') && asg.assignedSubjects && asg.assignedSubjects.length > 0) {
+    parts.push(`Mapel: ${asg.assignedSubjects.join(', ')}`);
+  }
+  if (roles.includes('guru_diniyah')) {
+    const subjs = asg.diniyahSubjects?.length ? asg.diniyahSubjects.join(', ') : 'Diniyah';
+    const clsSuffix =
+      asg.assignedClasses && asg.assignedClasses.length > 0
+        ? ` (${asg.assignedClasses.join(', ')})`
+        : '';
+    parts.push(`Diniyah: ${subjs}${clsSuffix}`);
+  }
+  if (roles.includes('guru_tahfiz')) parts.push('Tahfiz');
+  if (roles.includes('guru_ummi')) parts.push('Metode Ummi');
+  if (roles.includes('koordinator') && asg.coordinatorRoles && asg.coordinatorRoles.length > 0) {
+    parts.push(asg.coordinatorRoles.map((r) => ROLE_LABELS[r]).join(', '));
+  }
+  return parts.join(' · ') || asg.targetName || '-';
+}
+
+function resolvePrimaryRoleFromSelected(
+  selectedRoles: TeacherAccessType[],
+  coordinatorRoles: CoordinatorRole[] = [],
+): UserRole {
+  if (selectedRoles.includes('guru_umum')) return 'guru_kelas';
+  if (selectedRoles.includes('guru_mapel')) return 'guru_mapel';
+  if (selectedRoles.includes('guru_diniyah')) return 'guru_diniyah';
+  if (selectedRoles.includes('guru_tahfiz')) return 'guru_tahfiz';
+  if (selectedRoles.includes('guru_ummi')) return 'guru_ummi';
+  if (selectedRoles.includes('koordinator')) {
+    return coordinatorRoles[0] ?? 'koordinator_akademik';
+  }
+  return 'guru_kelas';
+}
+
+/**
+ * Synchronizes active Penugasan Koordinator entries directly into teacher ManagedUser accounts.
+ * - Teachers with ≥1 active coordinator assignment automatically receive `koordinator` + `coordinatorRoles`.
+ * - Teachers with 0 active coordinator assignments have `koordinator` & `coordinatorRoles` stripped (preserving other teaching roles).
+ * - Legacy standalone `category: 'koordinator'` accounts that match a teacher are upgraded to `category: 'guru'`.
+ */
+export function syncCoordinatorAssignmentsToManagedUsers(
+  teacherAssignments: TeacherAssignment[],
+  teachers: Teacher[],
+  users: ManagedUser[],
+): { users: ManagedUser[]; changedCount: number } {
+  const activeAssignments = teacherAssignments.filter((a) => a.active !== false);
+  let changedCount = 0;
+
+  const next = users.map((u) => {
+    const matchedTeacher = teachers.find(
+      (t) =>
+        u.id === `usr_tch_${t.id}` ||
+        (u.email && t.email && u.email.toLowerCase() === t.email.toLowerCase()) ||
+        matchesTeacherName(u.displayName, t.name),
+    );
+    if (u.category !== 'guru' && !(u.category === 'koordinator' && matchedTeacher)) {
+      return u;
+    }
+
+    const myAssignments = activeAssignments.filter(
+      (a) =>
+        (matchedTeacher && a.teacherId && a.teacherId === matchedTeacher.id) ||
+        matchesTeacherName(a.teacherName, u.displayName) ||
+        (matchedTeacher && matchesTeacherName(a.teacherName, matchedTeacher.name)),
+    );
+
+    const coordRoleSet = new Set<CoordinatorRole>();
+    myAssignments.forEach((a) => {
+      const roles = getEffectiveAssignmentRoles(a);
+      if (roles.includes('koordinator')) {
+        getEffectiveAssignmentCoordinatorRoles(a).forEach((cr) => coordRoleSet.add(cr));
+      }
+    });
+    const nextCoordRoles = Array.from(coordRoleSet);
+    const hasCoord = nextCoordRoles.length > 0;
+
+    const currentAccesses =
+      Array.isArray(u.teacherAccesses) && u.teacherAccesses.length > 0
+        ? [...u.teacherAccesses]
+        : u.teacherAccess
+          ? [u.teacherAccess]
+          : [];
+
+    // Collect teaching accesses from assignments if upgrading from standalone koordinator
+    const derivedAccesses = new Set<TeacherAccessType>(currentAccesses);
+    if (u.category === 'koordinator') {
+      myAssignments.forEach((a) => {
+        getEffectiveAssignmentRoles(a).forEach((r) => derivedAccesses.add(r));
+      });
+    }
+
+    if (hasCoord) {
+      derivedAccesses.add('koordinator');
+    } else {
+      derivedAccesses.delete('koordinator');
+    }
+
+    const finalAccesses: TeacherAccessType[] =
+      derivedAccesses.size > 0
+        ? Array.from(derivedAccesses)
+        : hasCoord
+          ? ['koordinator']
+          : ['guru_umum'];
+
+    const prevCoordRoles = Array.isArray(u.coordinatorRoles) ? u.coordinatorRoles : [];
+    const coordChanged =
+      nextCoordRoles.length !== prevCoordRoles.length ||
+      nextCoordRoles.some((r) => !prevCoordRoles.includes(r));
+    const accessChanged =
+      finalAccesses.length !== currentAccesses.length ||
+      finalAccesses.some((a) => !currentAccesses.includes(a));
+    const categoryChanged = u.category === 'koordinator';
+
+    if (!coordChanged && !accessChanged && !categoryChanged) {
+      return u;
+    }
+
+    changedCount += 1;
+    return {
+      ...u,
+      category: 'guru' as const,
+      teacherAccesses: finalAccesses,
+      teacherAccess: finalAccesses[0],
+      coordinatorRoles: hasCoord ? nextCoordRoles : undefined,
+      coordinatorRole: hasCoord ? nextCoordRoles[0] : undefined,
+    };
+  });
+
+  return { users: next, changedCount };
+}
+
+/**
+ * Updates ClassRoom.homeroomTeacher automatically when a teacher's homeroom (`guru_umum`)
+ * assignment is saved, moved to another class, or deleted.
+ */
+export function syncClassesFromHomeroomAssignment(params: {
+  classes: ClassRoom[];
+  assignment: TeacherAssignment | null;
+  previousAssignment?: TeacherAssignment | null;
+}): { classes: ClassRoom[]; changedCount: number } {
+  const { classes, assignment, previousAssignment } = params;
+  let changedCount = 0;
+
+  const isHomeroomActive = Boolean(
+    assignment &&
+      assignment.active !== false &&
+      getEffectiveAssignmentRoles(assignment).includes('guru_umum') &&
+      (assignment.homeroomClassId || assignment.homeroomClassName),
+  );
+  const newClassId = isHomeroomActive ? assignment?.homeroomClassId : undefined;
+  const newClassNameLower = isHomeroomActive
+    ? (assignment?.homeroomClassName || '').trim().toLowerCase()
+    : '';
+  const teacherName = assignment?.teacherName || previousAssignment?.teacherName || '';
+
+  const next = classes.map((c) => {
+    const matchesNewClass =
+      isHomeroomActive &&
+      ((newClassId && c.id === newClassId) ||
+        (newClassNameLower && c.name.trim().toLowerCase() === newClassNameLower));
+
+    if (matchesNewClass) {
+      if (c.homeroomTeacher === assignment!.teacherName) return c;
+      changedCount += 1;
+      return { ...c, homeroomTeacher: assignment!.teacherName };
+    }
+
+    // Clear old class if this teacher was previously assigned to it as Wali Kelas
+    const wasPrevClass =
+      previousAssignment &&
+      ((previousAssignment.homeroomClassId && c.id === previousAssignment.homeroomClassId) ||
+        (previousAssignment.homeroomClassName &&
+          c.name.trim().toLowerCase() === previousAssignment.homeroomClassName.trim().toLowerCase()));
+    const stillOwnedByTeacher = teacherName && matchesTeacherName(c.homeroomTeacher, teacherName);
+
+    if (wasPrevClass || (!isHomeroomActive && previousAssignment && stillOwnedByTeacher)) {
+      if (!c.homeroomTeacher) return c;
+      changedCount += 1;
+      return { ...c, homeroomTeacher: '' };
+    }
+
+    return c;
+  });
+
+  return { classes: next, changedCount };
+}
+
+/**
+ * Automatically creates/updates/removes `guru_umum` (Guru Kelas) inside `teacherAssignments`
+ * when a Kelas/Rombel is created, edited, or deleted in Manajemen Akademik.
+ */
+export function syncAssignmentFromClassHomeroom(params: {
+  classRoom: ClassRoom | null;
+  deletedClassId?: string;
+  deletedClassName?: string;
+  teachers: Teacher[];
+  assignments: TeacherAssignment[];
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  ownerId: string;
+}): { assignments: TeacherAssignment[]; changed: boolean; deletedIds: string[]; upserted: TeacherAssignment[] } {
+  const {
+    classRoom,
+    deletedClassId,
+    deletedClassName,
+    teachers,
+    assignments,
+    academicYear,
+    semester,
+    ownerId,
+  } = params;
+
+  const targetClassId = classRoom?.id || deletedClassId || '';
+  const targetClassNameLower = (classRoom?.name || deletedClassName || '').trim().toLowerCase();
+  const pickedTeacher =
+    classRoom && classRoom.homeroomTeacher
+      ? teachers.find((t) => matchesTeacherName(t.name, classRoom.homeroomTeacher))
+      : undefined;
+
+  let next = [...assignments];
+  let changed = false;
+  const deletedIds: string[] = [];
+  const upserted: TeacherAssignment[] = [];
+
+  // 1. Remove this class from any OTHER teacher who previously held it as homeroom
+  next = next
+    .map((asg) => {
+      const roles = getEffectiveAssignmentRoles(asg);
+      if (!roles.includes('guru_umum')) return asg;
+      const homeroomLower = (asg.homeroomClassName || '').trim().toLowerCase();
+      const targetLower = (asg.targetName || '').trim().toLowerCase();
+      const matchesClass =
+        (targetClassId && asg.homeroomClassId === targetClassId) ||
+        (targetClassNameLower &&
+          (homeroomLower === targetClassNameLower ||
+            (!asg.homeroomClassId &&
+              !homeroomLower &&
+              (targetLower === targetClassNameLower ||
+                targetLower === `wali ${targetClassNameLower}`))));
+      if (!matchesClass) return asg;
+
+      const isSameTeacher =
+        classRoom &&
+        ((pickedTeacher && asg.teacherId === pickedTeacher.id) ||
+          matchesTeacherName(asg.teacherName, classRoom.homeroomTeacher));
+      if (isSameTeacher) return asg;
+
+      changed = true;
+      const remainingRoles = roles.filter((r) => r !== 'guru_umum');
+      if (remainingRoles.length === 0) {
+        deletedIds.push(asg.id);
+        return null;
+      }
+      const updated: TeacherAssignment = {
+        ...asg,
+        selectedRoles: remainingRoles,
+        homeroomClassId: undefined,
+        homeroomClassName: undefined,
+        roleType: resolvePrimaryRoleFromSelected(remainingRoles, asg.coordinatorRoles),
+        targetName: formatTeacherAssignmentSummary({
+          ...asg,
+          selectedRoles: remainingRoles,
+          homeroomClassId: undefined,
+          homeroomClassName: undefined,
+        }),
+        updatedAt: new Date().toISOString(),
+      };
+      upserted.push(updated);
+      return updated;
+    })
+    .filter((item): item is TeacherAssignment => item !== null);
+
+  // 2. If a Wali Kelas is selected for this classRoom, upsert their guru_umum assignment
+  if (classRoom && classRoom.homeroomTeacher.trim()) {
+    const teacherName = pickedTeacher?.name || classRoom.homeroomTeacher.trim();
+    const existingIdx = next.findIndex(
+      (a) =>
+        (pickedTeacher && a.teacherId === pickedTeacher.id) ||
+        matchesTeacherName(a.teacherName, teacherName),
+    );
+    const nowIso = new Date().toISOString();
+
+    if (existingIdx >= 0) {
+      const existing = next[existingIdx];
+      const existingRoles = getEffectiveAssignmentRoles(existing);
+      const mergedRoles = Array.from(new Set<TeacherAccessType>(['guru_umum', ...existingRoles]));
+      const needsUpdate =
+        !existingRoles.includes('guru_umum') ||
+        existing.homeroomClassId !== classRoom.id ||
+        existing.homeroomClassName !== classRoom.name;
+      if (needsUpdate) {
+        const updated: TeacherAssignment = {
+          ...existing,
+          teacherId: existing.teacherId || pickedTeacher?.id,
+          teacherName,
+          selectedRoles: mergedRoles,
+          homeroomClassId: classRoom.id,
+          homeroomClassName: classRoom.name,
+          roleType: resolvePrimaryRoleFromSelected(mergedRoles, existing.coordinatorRoles),
+          targetName: formatTeacherAssignmentSummary({
+            ...existing,
+            selectedRoles: mergedRoles,
+            homeroomClassId: classRoom.id,
+            homeroomClassName: classRoom.name,
+          }),
+          active: true,
+          updatedAt: nowIso,
+        };
+        next[existingIdx] = updated;
+        upserted.push(updated);
+        changed = true;
+      }
+    } else {
+      const created: TeacherAssignment = {
+        id: `asg_hr_${classRoom.id}`,
+        teacherId: pickedTeacher?.id,
+        teacherName,
+        roleType: 'guru_kelas',
+        selectedRoles: ['guru_umum'],
+        homeroomClassId: classRoom.id,
+        homeroomClassName: classRoom.name,
+        targetName: `Wali ${classRoom.name}`,
+        academicYear,
+        period: `Semester ${semester} ${academicYear}`,
+        active: true,
+        ownerId,
+        updatedAt: nowIso,
+      };
+      next = [created, ...next];
+      upserted.push(created);
+      changed = true;
+    }
+  }
+
+  return { assignments: next, changed, deletedIds, upserted };
+}
+
+/**
+ * Reconciles existing classes and teacherAssignments idempotently on initial load / migration:
+ * - Active `guru_umum` assignments populate matching ClassRoom.homeroomTeacher.
+ * - Classes with a homeroomTeacher ensure a matching `guru_umum` assignment exists.
+ */
+export function reconcileClassesAndAssignments(params: {
+  classes: ClassRoom[];
+  assignments: TeacherAssignment[];
+  teachers: Teacher[];
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  ownerId: string;
+}): { classes: ClassRoom[]; assignments: TeacherAssignment[]; changedCount: number } {
+  let classes = [...params.classes];
+  let assignments = [...params.assignments];
+  let changedCount = 0;
+
+  // Step 1: Push explicit guru_umum assignments to classes
+  assignments.forEach((asg) => {
+    if (asg.active === false) return;
+    if (!getEffectiveAssignmentRoles(asg).includes('guru_umum')) return;
+    const res = syncClassesFromHomeroomAssignment({ classes, assignment: asg });
+    classes = res.classes;
+    changedCount += res.changedCount;
+  });
+
+  // Step 2: Ensure every class with homeroomTeacher has a corresponding guru_umum assignment
+  classes.forEach((cls) => {
+    if (!cls.homeroomTeacher?.trim()) return;
+    const res = syncAssignmentFromClassHomeroom({
+      classRoom: cls,
+      teachers: params.teachers,
+      assignments,
+      academicYear: params.academicYear,
+      semester: params.semester,
+      ownerId: params.ownerId,
+    });
+    if (res.changed) {
+      assignments = res.assignments;
+      changedCount += 1;
+    }
+  });
+
+  return { classes, assignments, changedCount };
+}

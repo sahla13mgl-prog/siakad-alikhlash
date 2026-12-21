@@ -1,0 +1,484 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateFinalScore,
+  mapScoreToPredicate,
+  mapScoreToLetterGrade,
+  getIndonesianDayName,
+  getHomeroomClassForTeacher,
+  classifyArrivalStatus,
+  hasDuplicateScan,
+  validateTahfizEntry,
+  computeTahfizAverage,
+  canTransitionReportStatus,
+  getAllowedModulesForRole,
+  getAllowedModulesForRoles,
+  isWithinCommunicationHours,
+  getDefaultModuleForRole,
+  DINIYAH_SUBJECT_OPTIONS,
+  resolveEffectiveGradeWeights,
+  getTeacherDutyDays,
+  isTeacherOnDutyToday,
+  getAvailableStudentsForProgramGroup,
+  findDuplicateProgramStudents,
+  buildClassScheduleMatrix,
+  validateNewPassword,
+  UMMI_SESSIONS,
+  computeTahfizTwoAspectAverage,
+  mapTahfizGradeToAutoStatus,
+  evaluateTahfizTwoAspect,
+  canModifyRecordWithin24Hours,
+  getTeacherProgramGroups,
+  getTeacherDiniyahClasses,
+  formatDueDateTime,
+} from './academic';
+
+test('calculateFinalScore computes weighted average accurately', () => {
+  const result = calculateFinalScore(
+    { task: 90, daily: 85, practice: 80, exam: 92 },
+    { task: 20, daily: 25, practice: 20, exam: 35 },
+  );
+  // 18 + 21.25 + 16 + 32.2 = 87.45 -> 87.5
+  assert.equal(result, 87.5);
+});
+
+test('mapScoreToPredicate assigns expected Indonesian grade bands', () => {
+  assert.equal(mapScoreToPredicate(95), 'A');
+  assert.equal(mapScoreToPredicate(84), 'B');
+  assert.equal(mapScoreToPredicate(73), 'C');
+  assert.equal(mapScoreToPredicate(62), 'D');
+});
+
+test('mapScoreToLetterGrade assigns Tahfiz letter grades cleanly', () => {
+  assert.equal(mapScoreToLetterGrade(96), 'A+');
+  assert.equal(mapScoreToLetterGrade(91), 'A');
+  assert.equal(mapScoreToLetterGrade(87), 'A-');
+  assert.equal(mapScoreToLetterGrade(83), 'B+');
+  assert.equal(mapScoreToLetterGrade(79), 'B');
+  assert.equal(mapScoreToLetterGrade(75), 'B-');
+  assert.equal(mapScoreToLetterGrade(68), 'C');
+  assert.equal(mapScoreToLetterGrade(55), 'D');
+});
+
+test('getIndonesianDayName returns valid Indonesian weekday', () => {
+  const validDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  assert.ok(validDays.includes(getIndonesianDayName(new Date('2026-12-21T08:00:00Z'))));
+});
+
+test('getHomeroomClassForTeacher matches class via assignment or homeroomTeacher', () => {
+  const classes = [
+    {
+      id: 'cls_4a',
+      name: '4A',
+      level: '4',
+      homeroomTeacher: 'Ustadzah Fatimah Azzahra',
+      academicYear: '2026/2027',
+      capacity: 28,
+      room: 'R4A',
+      ownerId: 'demo',
+    },
+    {
+      id: 'cls_5a',
+      name: '5A',
+      level: '5',
+      homeroomTeacher: 'Ustadz Ahmad',
+      academicYear: '2026/2027',
+      capacity: 28,
+      room: 'R5A',
+      ownerId: 'demo',
+    },
+  ];
+  const matched = getHomeroomClassForTeacher('Fatimah', classes, []);
+  assert.equal(matched?.name, '4A');
+  assert.equal(getHomeroomClassForTeacher('Tidak Ada', classes, []), null);
+});
+
+test('classifyArrivalStatus detects Hadir vs Terlambat accurately', () => {
+  assert.equal(classifyArrivalStatus('06:55', '07:00'), 'Hadir');
+  assert.equal(classifyArrivalStatus('07:00', '07:00'), 'Hadir');
+  assert.equal(classifyArrivalStatus('07:01', '07:00'), 'Terlambat');
+});
+
+test('hasDuplicateScan blocks duplicate check-in and check-out on same day', () => {
+  const records = [
+    { studentId: 's1', date: '2026-12-19', checkInTime: '06:50', checkOutTime: '' },
+  ];
+  assert.equal(hasDuplicateScan(records, 's1', '2026-12-19', 'in'), true);
+  assert.equal(hasDuplicateScan(records, 's1', '2026-12-19', 'out'), false);
+  assert.equal(hasDuplicateScan(records, 's2', '2026-12-19', 'in'), false);
+});
+
+test('validateTahfizEntry validates range and allows optional evaluation note', () => {
+  assert.equal(
+    validateTahfizEntry({
+      studentId: 's1',
+      surah: 'An-Naba',
+      ayatStart: 1,
+      ayatEnd: 10,
+      status: 'Mengulang',
+      note: '',
+    }),
+    null,
+  );
+  assert.equal(
+    validateTahfizEntry({
+      studentId: 's1',
+      surah: 'An-Naba',
+      ayatStart: 1,
+      ayatEnd: 10,
+      status: 'Mengulang',
+      note: 'ab',
+    }),
+    'Catatan evaluasi terlalu singkat (minimal 3 karakter jika diisi).',
+  );
+  assert.equal(
+    validateTahfizEntry({
+      studentId: 's1',
+      surah: 'An-Naba',
+      ayatStart: 1,
+      ayatEnd: 10,
+      status: 'Harus Diulang',
+      note: 'Mad wajib muttasil masih tertukar pada ayat 4-6',
+    }),
+    null,
+  );
+});
+
+test('computeTahfizAverage averages 5 rubric dimensions cleanly', () => {
+  assert.equal(
+    computeTahfizAverage({ fluency: 90, accuracy: 85, tajwid: 88, makhraj: 87, independence: 90 }),
+    88,
+  );
+});
+
+test('canTransitionReportStatus enforces monthly report workflow', () => {
+  assert.equal(canTransitionReportStatus('Draft', 'Dikirim'), true);
+  assert.equal(canTransitionReportStatus('Dikirim', 'Disetujui'), true);
+  assert.equal(canTransitionReportStatus('Draft', 'Disetujui'), false);
+  assert.equal(canTransitionReportStatus('Diarsipkan', 'Dikirim'), false);
+});
+
+test('getAllowedModulesForRole scopes access strictly and removes campus_3d', () => {
+  const parentModules = getAllowedModulesForRole('orang_tua');
+  assert.equal(parentModules.includes('parent_portal'), true);
+  assert.equal(parentModules.includes('audit_logs'), false);
+  assert.equal(parentModules.includes('settings'), false);
+  assert.equal((parentModules as string[]).includes('campus_3d'), false);
+
+  const piketModules = getAllowedModulesForRole('guru_piket');
+  assert.deepEqual(piketModules, ['attendance']);
+  assert.equal(getDefaultModuleForRole('guru_piket'), 'attendance');
+
+  const adminModules = getAllowedModulesForRole('administrator');
+  assert.equal(adminModules.includes('audit_logs'), true);
+  assert.equal(adminModules.includes('settings'), true);
+  assert.equal(adminModules.includes('school_identity'), true);
+  assert.equal(adminModules.includes('parent_portal'), true);
+  assert.equal(adminModules.includes('buku_induk'), true);
+  assert.equal(adminModules.includes('promotions'), true);
+  assert.equal(adminModules.includes('teacher_monitoring'), true);
+  assert.equal(adminModules.includes('backups'), true);
+  assert.equal((adminModules as string[]).includes('campus_3d'), false);
+
+  const kepsekModules = getAllowedModulesForRole('kepala_sekolah');
+  assert.equal(kepsekModules.includes('buku_induk'), true);
+  assert.equal(kepsekModules.includes('teacher_monitoring'), true);
+  assert.equal(kepsekModules.includes('promotions'), false);
+  assert.equal(kepsekModules.includes('backups'), false);
+
+  const guruUmumModules = getAllowedModulesForRole('guru_kelas');
+  assert.equal(guruUmumModules.includes('academics'), true);
+  assert.equal(guruUmumModules.includes('attendance'), true);
+  assert.equal(guruUmumModules.includes('buku_induk'), true);
+  assert.equal(guruUmumModules.includes('promotions'), false);
+  assert.equal(guruUmumModules.includes('backups'), false);
+  assert.equal(guruUmumModules.includes('diniyah'), false);
+  assert.equal(guruUmumModules.includes('settings'), false);
+
+  const guruDiniyahModules = getAllowedModulesForRole('guru_diniyah');
+  assert.equal(guruDiniyahModules.includes('diniyah'), true);
+  assert.equal(guruDiniyahModules.includes('academics'), false);
+  assert.equal(guruDiniyahModules.includes('attendance'), false);
+  assert.equal(guruDiniyahModules.includes('settings'), false);
+
+  const guruMapelModules = getAllowedModulesForRole('guru_mapel');
+  assert.equal(guruMapelModules.includes('academics'), true);
+  assert.equal(guruMapelModules.includes('diniyah'), false);
+  assert.equal(guruMapelModules.includes('attendance'), false);
+  assert.equal(guruMapelModules.includes('settings'), false);
+  assert.equal(guruMapelModules.includes('backups'), false);
+
+  const koordTahfizModules = getAllowedModulesForRole('koordinator_tahfiz');
+  assert.equal(koordTahfizModules.includes('teacher_monitoring'), true);
+  assert.equal(koordTahfizModules.includes('backups'), false);
+});
+
+test('getAllowedModulesForRoles merges multiple teacher assignments cleanly', () => {
+  const combined = getAllowedModulesForRoles(['guru_piket', 'guru_diniyah', 'guru_tahfiz']);
+  assert.equal(combined.includes('attendance'), true);
+  assert.equal(combined.includes('diniyah'), true);
+  assert.equal(combined.includes('tahfiz'), true);
+  assert.equal(combined.includes('ummi'), false);
+  assert.equal(combined.includes('academics'), false);
+  assert.equal(combined.includes('settings'), false);
+  assert.equal(combined.includes('audit_logs'), false);
+  assert.equal(combined.includes('backups'), false);
+  assert.equal(combined.includes('promotions'), false);
+});
+
+test('isWithinCommunicationHours respects teacher working hours', () => {
+  assert.equal(isWithinCommunicationHours('08:30', '07:00', '16:00'), true);
+  assert.equal(isWithinCommunicationHours('19:30', '07:00', '16:00'), false);
+});
+
+test('DINIYAH_SUBJECT_OPTIONS contains the five required Diniyah subjects', () => {
+  assert.deepEqual(
+    DINIYAH_SUBJECT_OPTIONS,
+    ['Fiqih Ibadah', 'Aqidah', 'Hadits', 'Tarikh', 'Bahasa Arab'],
+  );
+});
+
+test('resolveEffectiveGradeWeights prefers class-specific weights over default', () => {
+  const settings = {
+    gradeWeights: { task: 20, daily: 25, practice: 20, exam: 35 },
+    classGradeWeights: {
+      'Kelas 5 Utsman bin Affan': { task: 30, daily: 20, practice: 20, exam: 30 },
+    },
+  };
+  assert.deepEqual(
+    resolveEffectiveGradeWeights(settings, 'Kelas 5 Utsman bin Affan'),
+    { task: 30, daily: 20, practice: 20, exam: 30 },
+  );
+  assert.deepEqual(
+    resolveEffectiveGradeWeights(settings, 'Kelas 1 Abu Bakar'),
+    { task: 20, daily: 25, practice: 20, exam: 35 },
+  );
+});
+
+test('getTeacherDutyDays and isTeacherOnDutyToday sync duty access with schedule', () => {
+  const schedules = [
+    {
+      id: 'd1',
+      teacherName: 'Ustadzah Siti Rahmah, S.Pd.',
+      days: ['Selasa' as const, 'Kamis' as const],
+      active: true,
+      ownerId: 'demo',
+    },
+    {
+      id: 'd2',
+      teacherName: 'Ustadz Ahmad Fauzi, S.Pd.I.',
+      days: ['Senin' as const],
+      active: false,
+      ownerId: 'demo',
+    },
+  ];
+  assert.deepEqual(getTeacherDutyDays('Siti Rahmah', schedules), ['Selasa', 'Kamis']);
+  assert.equal(isTeacherOnDutyToday('Siti Rahmah', schedules, 'Selasa'), true);
+  assert.equal(isTeacherOnDutyToday('Siti Rahmah', schedules, 'Senin'), false);
+  assert.equal(isTeacherOnDutyToday('Ahmad Fauzi', schedules, 'Senin'), false);
+});
+
+test('getAvailableStudentsForProgramGroup prevents double halaqah, keeps editing group members, and filters by search', () => {
+  const students = [
+    { id: 's1', nis: '101', nisn: '001', name: 'Fatih Al-Ayyubi', className: 'Kelas 5A' },
+    { id: 's2', nis: '102', nisn: '002', name: 'Aisyah Zahra', className: 'Kelas 5A' },
+    { id: 's3', nis: '103', nisn: '003', name: 'Zayd Abdurrahman', className: 'Kelas 3A' },
+  ] as Parameters<typeof getAvailableStudentsForProgramGroup>[0];
+
+  const groups = [
+    {
+      id: 'g_u1',
+      program: 'Ummi' as const,
+      name: 'Ummi A',
+      session: 'Sesi 1' as const,
+      teacherName: 'Ustzh. Maryam',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 'g_u2',
+      program: 'Ummi' as const,
+      name: 'Ummi B',
+      session: 'Sesi 2' as const,
+      teacherName: 'Ustzh. Maryam',
+      studentIds: ['s2'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 'g_t1',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah 1',
+      teacherName: 'Ust. Salman',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+  ];
+
+  // Creating new Ummi group: s1 & s2 hidden, only s3 available
+  const forNew = getAvailableStudentsForProgramGroup(students, groups, 'Ummi', null, '');
+  assert.deepEqual(
+    forNew.available.map((s) => s.id),
+    ['s3'],
+  );
+  assert.equal(forNew.hiddenCount, 2);
+  assert.equal(forNew.takenByGroupMap.s1, 'Ummi A (Sesi 1)');
+
+  // Editing g_u1: s1 stays selectable, s2 hidden
+  const forEdit = getAvailableStudentsForProgramGroup(students, groups, 'Ummi', 'g_u1', '');
+  assert.deepEqual(
+    forEdit.available.map((s) => s.id),
+    ['s1', 's3'],
+  );
+
+  // Search filters remaining available students
+  const searched = getAvailableStudentsForProgramGroup(students, groups, 'Ummi', 'g_u1', 'zayd');
+  assert.deepEqual(
+    searched.available.map((s) => s.id),
+    ['s3'],
+  );
+
+  // Duplicate validation catches conflict
+  const conflicts = findDuplicateProgramStudents(groups, 'Ummi', 'g_u2', ['s1', 's2']);
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].studentId, 's1');
+  assert.deepEqual(UMMI_SESSIONS, ['Sesi 1', 'Sesi 2', 'Sesi 3']);
+});
+
+test('buildClassScheduleMatrix groups lessons by time slot and weekday', () => {
+  const schedules = [
+    {
+      id: 'sch1',
+      day: 'Senin' as const,
+      startTime: '08:00',
+      endTime: '08:45',
+      classId: 'c1',
+      className: 'Kelas 5A',
+      subjectName: 'Matematika',
+      teacherName: 'Ustzh. Nurhayati',
+      room: 'R-301',
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 'sch2',
+      day: 'Selasa' as const,
+      startTime: '07:15',
+      endTime: '08:00',
+      classId: 'c1',
+      className: 'Kelas 5A',
+      subjectName: 'Metode Ummi',
+      teacherName: 'Ustzh. Maryam',
+      room: 'Mushalla',
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 'sch3',
+      day: 'Rabu' as const,
+      startTime: '08:00',
+      endTime: '08:45',
+      classId: 'c2',
+      className: 'Kelas 1A',
+      subjectName: 'IPAS',
+      teacherName: 'Ustzh. Nurhayati',
+      room: 'R-101',
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+  ];
+  const matrix = buildClassScheduleMatrix(schedules, 'c1', 'Kelas 5A');
+  assert.equal(matrix.length, 2);
+  assert.equal(matrix[0].startTime, '07:15');
+  assert.equal(matrix[0].cells.Selasa?.subjectName, 'Metode Ummi');
+  assert.equal(matrix[1].startTime, '08:00');
+  assert.equal(matrix[1].cells.Senin?.subjectName, 'Matematika');
+  assert.equal(matrix[1].cells.Rabu, undefined);
+});
+
+test('validateNewPassword enforces minimum length, confirmation match, and change from old password', () => {
+  assert.ok(validateNewPassword('123', '123', 'alikhlash1'));
+  assert.ok(validateNewPassword('rahasia1', 'rahasia2', 'alikhlash1'));
+  assert.ok(validateNewPassword('alikhlash1', 'alikhlash1', 'alikhlash1'));
+  assert.equal(validateNewPassword('aman2026', 'aman2026', 'alikhlash1'), null);
+});
+
+test('evaluateTahfizTwoAspect computes average, letter grade, and auto pass/repeat status', () => {
+  assert.equal(computeTahfizTwoAspectAverage(90, 86), 88);
+  assert.equal(mapTahfizGradeToAutoStatus('A+'), 'Lulus dan Melanjutkan');
+  assert.equal(mapTahfizGradeToAutoStatus('B-'), 'Lulus dan Melanjutkan');
+  assert.equal(mapTahfizGradeToAutoStatus('C'), 'Mengulang');
+  assert.equal(mapTahfizGradeToAutoStatus('D'), 'Mengulang');
+
+  assert.deepEqual(evaluateTahfizTwoAspect(96, 94), {
+    score: 95,
+    letterGrade: 'A+',
+    status: 'Lulus dan Melanjutkan',
+  });
+  assert.deepEqual(evaluateTahfizTwoAspect(74, 74), {
+    score: 74,
+    letterGrade: 'B-',
+    status: 'Lulus dan Melanjutkan',
+  });
+  assert.deepEqual(evaluateTahfizTwoAspect(70, 72), {
+    score: 71,
+    letterGrade: 'C',
+    status: 'Mengulang',
+  });
+  assert.deepEqual(evaluateTahfizTwoAspect(55, 60), {
+    score: 57.5,
+    letterGrade: 'D',
+    status: 'Mengulang',
+  });
+});
+
+test('canModifyRecordWithin24Hours locks records older than 24h for teachers but allows admin', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  const fresh = { createdAt: '2026-12-20T06:00:00Z' };
+  const expired = { createdAt: '2026-12-18T10:00:00Z' };
+  assert.equal(canModifyRecordWithin24Hours(fresh, false, now).allowed, true);
+  assert.equal(canModifyRecordWithin24Hours(expired, false, now).allowed, false);
+  assert.equal(canModifyRecordWithin24Hours(expired, true, now).allowed, true);
+  assert.equal(canModifyRecordWithin24Hours({ date: '2026-12-20' }, false, now).allowed, true);
+  assert.equal(canModifyRecordWithin24Hours({ date: '2026-12-18' }, false, now).allowed, false);
+});
+
+test('getTeacherProgramGroups, getTeacherDiniyahClasses, and formatDueDateTime work cleanly', () => {
+  const groups = [
+    {
+      id: 't1',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah Salman',
+      teacherName: 'Ustadz Salman Al-Farisi',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 't2',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah Zaid',
+      teacherName: 'Ustadz Zaid',
+      studentIds: ['s2'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+  ];
+  assert.deepEqual(
+    getTeacherProgramGroups('Salman', groups, 'Tahfiz').map((g) => g.name),
+    ['Halaqah Salman'],
+  );
+
+  const classes = [
+    { id: 'c1', name: 'Kelas 4A', level: '4', homeroomTeacher: 'A', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
+    { id: 'c2', name: 'Kelas 5A', level: '5', homeroomTeacher: 'B', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
+  ];
+  const schedules = [
+    { id: 'sc1', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c1', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+  assert.deepEqual(getTeacherDiniyahClasses('Bilal', classes, [], schedules, 'Senin'), ['Kelas 4A']);
+  assert.equal(formatDueDateTime('2026-12-25T14:30'), '2026-12-25 pukul 14:30');
+  assert.equal(formatDueDateTime('2026-12-25'), '2026-12-25');
+});

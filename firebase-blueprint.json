@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna aplikasi dan penetapan peran RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "roles": { "type": "array" },
+        "activeRole": { "type": "string", "maxLength": 64 },
+        "linkedStudentIds": { "type": "array" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "displayName", "roles", "activeRole"]
+    },
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Pengaturan identitas sekolah, tahun ajaran, jam sekolah, dan bobot nilai.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "maxLength": 180 },
+        "schoolSubtitle": { "type": "string", "maxLength": 180 },
+        "schoolAddress": { "type": "string", "maxLength": 300 },
+        "schoolPhone": { "type": "string", "maxLength": 60 },
+        "schoolEmail": { "type": "string", "maxLength": 160 },
+        "activeAcademicYear": { "type": "string", "maxLength": 32 },
+        "activeSemester": { "type": "string", "maxLength": 32 },
+        "arrivalCutoff": { "type": "string", "maxLength": 16 },
+        "dismissalTime": { "type": "string", "maxLength": 16 },
+        "commHoursStart": { "type": "string", "maxLength": 16 },
+        "commHoursEnd": { "type": "string", "maxLength": 16 },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["schoolName", "activeAcademicYear", "activeSemester"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data induk peserta didik SD Islam Tahfizhul Qur'an Al Ikhlash.",
+      "type": "object",
+      "properties": {
+        "nis": { "type": "string", "maxLength": 32 },
+        "nisn": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 120 },
+        "gender": { "type": "string", "enum": ["L", "P"] },
+        "className": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Aktif", "Nonaktif", "Lulus", "Pindah"] },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["nis", "name", "className", "status", "ownerId"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Catatan absensi kedatangan dan kepulangan harian siswa.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "nis": { "type": "string", "maxLength": 32 },
+        "className": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Hadir", "Terlambat", "Izin", "Sakit", "Tanpa Keterangan"] },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId", "studentName", "date", "status", "ownerId"]
+    },
+    "TahfizRecord": {
+      "title": "TahfizRecord",
+      "description": "Catatan setoran hafalan dan murajaah Al-Qur'an siswa.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "maxLength": 120 },
+        "surah": { "type": "string", "maxLength": 80 },
+        "activityType": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentName", "surah", "activityType", "status", "ownerId"]
+    },
+    "UmmiRecord": {
+      "title": "UmmiRecord",
+      "description": "Catatan perkembangan bacaan Metode Ummi.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "maxLength": 120 },
+        "volume": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentName", "volume", "status", "ownerId"]
+    },
+    "MonthlyReport": {
+      "title": "MonthlyReport",
+      "description": "Laporan bulanan guru dengan alur pemeriksaan koordinator dan kepala sekolah.",
+      "type": "object",
+      "properties": {
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "field": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Draft", "Dikirim", "Dalam Pemeriksaan", "Perlu Revisi", "Disetujui", "Diarsipkan"] },
+        "ownerId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["teacherName", "field", "status", "ownerId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Profil pengguna dan peran." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SchoolSettings" }, "description": "Pengaturan sekolah." },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Data siswa." },
+    "/teachers/{teacherId}": { "schema": "Teacher", "description": "Data guru." },
+    "/classes/{classId}": { "schema": "ClassRoom", "description": "Data kelas / rombel." },
+    "/subjects/{subjectId}": { "schema": "Subject", "description": "Data mata pelajaran." },
+    "/academicYears/{yearId}": { "schema": "AcademicYear", "description": "Tahun ajaran dan semester." },
+    "/teacherAssignments/{assignmentId}": { "schema": "TeacherAssignment", "description": "Penugasan guru." },
+    "/attendanceRecords/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Absensi harian." },
+    "/tahfizRecords/{recordId}": { "schema": { "$ref": "#/entities/TahfizRecord" }, "description": "Setoran tahfiz." },
+    "/ummiRecords/{recordId}": { "schema": { "$ref": "#/entities/UmmiRecord" }, "description": "Perkembangan Ummi." },
+    "/diniyahRecords/{recordId}": { "schema": "DiniyahRecord", "description": "Perkembangan diniyah." },
+    "/grades/{gradeId}": { "schema": "Grade", "description": "Nilai akademik." },
+    "/journals/{journalId}": { "schema": "LearningJournal", "description": "Jurnal pembelajaran." },
+    "/dailyReports/{reportId}": { "schema": "DailyReport", "description": "Laporan harian karakter." },
+    "/incidents/{incidentId}": { "schema": "Incident", "description": "Laporan kejadian siswa." },
+    "/assignments/{assignmentId}": { "schema": "Assignment", "description": "Penugasan siswa." },
+    "/monthlyReports/{reportId}": { "schema": { "$ref": "#/entities/MonthlyReport" }, "description": "Laporan bulanan guru." },
+    "/messages/{messageId}": { "schema": "Message", "description": "Komunikasi guru & orang tua." },
+    "/notifications/{notifId}": { "schema": "Notification", "description": "Notifikasi." },
+    "/documents/{docId}": { "schema": "LearningDocument", "description": "Metadata dokumen pembelajaran." },
+    "/calendarEvents/{eventId}": { "schema": "CalendarEvent", "description": "Agenda kalender akademik." },
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Log aktivitas sistem." }
+  }
+}

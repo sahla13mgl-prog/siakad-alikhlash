@@ -1,0 +1,2394 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Bell,
+  BookMarked,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Contact,
+  DatabaseBackup,
+  FileBarChart2,
+  FileCheck2,
+  FolderOpen,
+  GraduationCap,
+  History,
+  Home,
+  Info,
+  LayoutDashboard,
+  LineChart,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Moon,
+  QrCode,
+  School,
+  ScrollText,
+  Settings,
+  ShieldAlert,
+  UserCircle2,
+  Users,
+  X,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import schoolCrestLogo from './assets/images/school_crest_logo_1797677320044.jpg';
+import {
+  ROLE_LABELS,
+  type AcademicArchiveRecord,
+  type BackupScheduleConfig,
+  type ClassRoom,
+  type DatabaseBackupRecord,
+  type EnrollmentStatus,
+  type GradeWeights,
+  type ManagedUser,
+  type ModuleKey,
+  type NotificationItem,
+  type ProgramGroup,
+  type ProgramSessionAttendance,
+  type PromotionBatchRecord,
+  type ReportCardApprovalRecord,
+  type ReportCardTemplate,
+  type SchoolSettings,
+  type Student,
+  type TeacherAssignment,
+  type TeacherEvaluationRecord,
+  type UserProfile,
+  type UserRole,
+} from './types';
+import {
+  getAllowedModulesForRole,
+  getDefaultModuleForRole,
+  getHomeroomClassForTeacher,
+  getIndonesianDayName,
+  getTeacherDiniyahClasses,
+  getTeacherDutyDays,
+  getTeacherProgramGroups,
+  isTeacherOnDutyToday,
+  normalizeTeacherName,
+  resolveEffectiveGradeWeights,
+} from './utils/academic';
+import {
+  filterMessagesForRole,
+  getEffectiveAssignmentRoles,
+  syncAssignmentFromClassHomeroom,
+  syncClassesFromHomeroomAssignment,
+  syncCoordinatorAssignmentsToManagedUsers,
+  syncDutySchedulesToManagedUsers,
+} from './utils/schoolUtils';
+import {
+  applyPromotionBatch,
+  buildBackupRecord,
+  revertPromotionBatch,
+  validateBackupPayload,
+} from './utils/advancedSchool';
+import {
+  authenticateDemoUser,
+  buildAutoStudentAccount,
+  buildAutoTeacherAccount,
+  DEFAULT_STUDENT_PASSWORD,
+  DEFAULT_TEACHER_PASSWORD,
+} from './utils/demoAuth';
+import {
+  clearAllSchoolData,
+  clearDemoSession,
+  loadDemoSession,
+  loadDemoSnapshot,
+  resetDemoSnapshot,
+  saveDemoSession,
+  saveDemoSnapshot,
+} from './lib/demoStorage';
+import {
+  connectGoogleDriveForBackup,
+  getAccessToken,
+  initFirebaseAuth,
+  signInWithGoogleWorkspace,
+  signOutApp,
+  testFirestoreConnection,
+} from './lib/firebase';
+import {
+  appendAuditLog,
+  defaultSchoolSettings,
+  deleteOwnedDoc,
+  loadAllSchoolData,
+  loadOrCreateUserProfile,
+  saveOwnedDoc,
+  seedDemoSchoolData,
+  updateUserActiveRole,
+  type SchoolSnapshot,
+} from './lib/schoolStore';
+import { SignedOutScreen } from './components/SignedOutScreen';
+import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  DesktopSidebarNav,
+  findBreadcrumbForModule,
+  MobileAccordionNav,
+} from './components/DropdownNavbar';
+import { DashboardView } from './views/DashboardView';
+import { StudentsView } from './views/StudentsView';
+import { MasterStaffView } from './views/MasterStaffView';
+import { AttendanceView } from './views/AttendanceView';
+import { TahfizView } from './views/TahfizView';
+import { UmmiView } from './views/UmmiView';
+import { DiniyahView } from './views/DiniyahView';
+import { AcademicsView } from './views/AcademicsView';
+import { ParentPortalView } from './views/ParentPortalView';
+import { MonthlyReportsView } from './views/MonthlyReportsView';
+import { CommunicationView } from './views/CommunicationView';
+import { DocumentsDriveView } from './views/DocumentsDriveView';
+import { CalendarView } from './views/CalendarView';
+import { ContactsView } from './views/ContactsView';
+import { ReportsView } from './views/ReportsView';
+import { NotificationsView } from './views/NotificationsView';
+import { SettingsView } from './views/SettingsView';
+import { BukuIndukView } from './views/BukuIndukView';
+import { PromotionView } from './views/PromotionView';
+import { TeacherMonitoringView } from './views/TeacherMonitoringView';
+import { BackupArchiveView } from './views/BackupArchiveView';
+import { StudentAffairsView } from './views/StudentAffairsView';
+
+const NAV_META: Record<
+  ModuleKey,
+  { label: string; icon: React.FC<{ className?: string }>; group: string }
+> = {
+  dashboard: { label: 'Beranda', icon: LayoutDashboard, group: 'Utama' },
+  parent_portal: { label: 'Portal Anak', icon: Home, group: 'Utama' },
+  attendance: { label: 'Absensi QR', icon: QrCode, group: 'Harian' },
+  tahfiz: { label: 'Tahfiz Al-Qur\'an', icon: BookOpen, group: 'Program' },
+  ummi: { label: 'Metode Ummi', icon: ScrollText, group: 'Program' },
+  diniyah: { label: 'Diniyah', icon: Moon, group: 'Program' },
+  academics: { label: 'Akademik & Nilai', icon: GraduationCap, group: 'Program' },
+  students: { label: 'Data Siswa', icon: Users, group: 'Data Master' },
+  buku_induk: { label: 'Buku Induk Digital', icon: BookMarked, group: 'Data Master' },
+  promotions: { label: 'Kenaikan Kelas', icon: ArrowUpRight, group: 'Data Master' },
+  teachers: { label: 'Guru & Penugasan', icon: UserCircle2, group: 'Data Master' },
+  classes: { label: 'Kelas & Mapel', icon: Building2, group: 'Data Master' },
+  monthly_reports: { label: 'Laporan Bulanan', icon: FileCheck2, group: 'Koordinasi' },
+  teacher_monitoring: { label: 'Monitoring Guru', icon: LineChart, group: 'Koordinasi' },
+  documents: { label: 'Dokumen & Drive', icon: FolderOpen, group: 'Koordinasi' },
+  communication: { label: 'Komunikasi', icon: MessageSquare, group: 'Koordinasi' },
+  calendar: { label: 'Kalender', icon: CalendarDays, group: 'Koordinasi' },
+  contacts: { label: 'Kontak', icon: Contact, group: 'Koordinasi' },
+  reports: { label: 'Rapor Terpadu', icon: FileBarChart2, group: 'Evaluasi' },
+  student_affairs: { label: 'Kesiswaan & Kasus', icon: ShieldAlert, group: 'Evaluasi' },
+  notifications: { label: 'Notifikasi', icon: Bell, group: 'Sistem' },
+  school_identity: { label: 'Identitas Sekolah', icon: School, group: 'Buku Induk' },
+  settings: { label: 'Manajemen Pengguna', icon: Settings, group: 'Pengaturan' },
+  backups: { label: 'Backup & Arsip', icon: DatabaseBackup, group: 'Pengaturan' },
+  audit_logs: { label: 'Audit Log', icon: History, group: 'Pengaturan' },
+};
+
+const emptySnapshot = (ownerId = ''): SchoolSnapshot => ({
+  settings: defaultSchoolSettings(ownerId),
+  students: [],
+  teachers: [],
+  classes: [],
+  subjects: [],
+  academicYears: [],
+  teacherAssignments: [],
+  attendanceRecords: [],
+  tahfizRecords: [],
+  ummiRecords: [],
+  diniyahRecords: [],
+  grades: [],
+  journals: [],
+  dailyReports: [],
+  incidents: [],
+  assignments: [],
+  monthlyReports: [],
+  messages: [],
+  notifications: [],
+  documents: [],
+  calendarEvents: [],
+  auditLogs: [],
+  managedUsers: [],
+  enrollmentHistory: [],
+  promotionBatches: [],
+  reportApprovals: [],
+  teacherEvaluations: [],
+  backups: [],
+  academicArchives: [],
+  lessonSchedules: [],
+  lessonAttendance: [],
+  programGroups: [],
+  dutySchedules: [],
+});
+
+export function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [data, setData] = useState<SchoolSnapshot>(emptySnapshot());
+  const dataRef = useRef<SchoolSnapshot>(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [toast, setToast] = useState<{
+    message: string;
+    type: 'success' | 'error' | 'info';
+  } | null>(null);
+
+  const notify = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    setToast({ message, type });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const hydrateUser = useCallback(async (user: User, token: string | null) => {
+    setIsLoadingData(true);
+    setAccessToken(token ?? getAccessToken());
+    try {
+      const userProfile = await loadOrCreateUserProfile(
+        user.uid,
+        user.email || '',
+        user.displayName || '',
+        user.photoURL || '',
+      );
+      setProfile(userProfile);
+      setActiveModule(getDefaultModuleForRole(userProfile.activeRole));
+      const snap = await loadAllSchoolData(user.uid);
+      setData(snap);
+    } catch (err) {
+      console.error('Gagal memuat data sekolah:', err);
+      notify('Sebagian data belum dapat dimuat. Periksa koneksi internet Anda.', 'error');
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    void testFirestoreConnection();
+    // Restore active demo session immediately if present
+    const savedDemo = loadDemoSession();
+    if (savedDemo) {
+      setDemoMode(true);
+      setProfile(savedDemo);
+      setActiveModule(getDefaultModuleForRole(savedDemo.activeRole));
+      setData(loadDemoSnapshot(savedDemo.uid));
+      setAuthReady(true);
+    }
+
+    const unsub = initFirebaseAuth((user, token) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (user && !loadDemoSession()) {
+        setDemoMode(false);
+        void hydrateUser(user, token);
+      } else if (!loadDemoSession()) {
+        setDemoMode(false);
+        setProfile(null);
+        setAccessToken(null);
+        setData(emptySnapshot());
+      }
+    });
+    return () => unsub();
+  }, [hydrateUser]);
+
+  const handleDemoLogin = (username: string, password: string, selectedRole: UserRole) => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    const snap = loadDemoSnapshot('demo_admin');
+    const demoEnabled = snap.settings.demoModeEnabled !== false;
+    const res = authenticateDemoUser(username, password, selectedRole, snap.managedUsers, {
+      demoEnabled,
+      dutySchedules: snap.dutySchedules,
+      teacherAssignments: snap.teacherAssignments,
+    });
+    setIsSigningIn(false);
+    if (!res.ok || !res.profile) {
+      setAuthError(res.error || 'Username atau password tidak valid.');
+      return;
+    }
+    saveDemoSession(res.profile);
+    setDemoMode(true);
+    setProfile(res.profile);
+    setActiveModule(getDefaultModuleForRole(res.profile.activeRole));
+    setData(loadDemoSnapshot(res.profile.uid));
+    if (res.profile.mustChangePassword) {
+      notify('Silakan ubah password awal Anda untuk melanjutkan.', 'info');
+    } else {
+      notify(
+        demoEnabled
+          ? `Selamat datang, ${res.profile.displayName} (Mode Demo).`
+          : `Selamat datang, ${res.profile.displayName}.`,
+        'success',
+      );
+    }
+  };
+
+  const handleSignIn = async () => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    try {
+      const { user, accessToken: token } = await signInWithGoogleWorkspace();
+      setAccessToken(token);
+      if (!demoMode) {
+        clearDemoSession();
+        setFirebaseUser(user);
+        await hydrateUser(user, token);
+      }
+      notify('Akun Google Workspace berhasil dihubungkan.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        notify('Autentikasi Google belum berhasil diselesaikan. Pastikan popup diizinkan.', 'error');
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (firebaseUser) {
+      await signOutApp();
+    }
+    clearDemoSession();
+    setDemoMode(false);
+    setFirebaseUser(null);
+    setProfile(null);
+    setAccessToken(null);
+    setData(emptySnapshot());
+    setAuthError(null);
+    notify('Anda telah keluar dengan aman.', 'info');
+  };
+
+  const activeRole: UserRole = profile?.activeRole ?? 'administrator';
+  const ownerId = demoMode ? (profile?.uid ?? 'demo_admin') : (firebaseUser?.uid ?? '');
+  const actorName = profile?.displayName || firebaseUser?.displayName || 'Pengguna';
+  const actorEmail = profile?.email || firebaseUser?.email || '';
+
+  const allowedModules = useMemo(
+    () => getAllowedModulesForRole(activeRole),
+    [activeRole],
+  );
+
+  useEffect(() => {
+    if (!allowedModules.includes(activeModule)) {
+      setActiveModule(getDefaultModuleForRole(activeRole));
+    }
+  }, [activeModule, activeRole, allowedModules]);
+
+  const refreshData = useCallback(async () => {
+    if (!ownerId) return;
+    const snap = await loadAllSchoolData(ownerId);
+    setData(snap);
+  }, [ownerId]);
+
+  const saveGeneric = useCallback(
+    async (col: string, id: string, payload: Record<string, unknown>, auditAction?: string) => {
+      if (!ownerId) return;
+      if (demoMode) {
+        const prev = dataRef.current;
+        const nowIso = new Date().toISOString();
+        let next: SchoolSnapshot;
+        if (col === 'settings') {
+          next = {
+            ...prev,
+            settings: { ...(payload as unknown as SchoolSettings), id, ownerId, updatedAt: nowIso },
+          };
+        } else {
+          const key = col as keyof SchoolSnapshot;
+          const list = Array.isArray(prev[key]) ? (prev[key] as Array<{ id: string; createdAt?: string }>) : [];
+          const existing = list.find((x) => x.id === id);
+          const item = {
+            ...payload,
+            id,
+            ownerId,
+            createdAt:
+              (typeof payload.createdAt === 'string' && payload.createdAt) ||
+              existing?.createdAt ||
+              nowIso,
+            updatedAt: nowIso,
+          } as { id: string; createdAt?: string };
+          const updatedList = existing ? list.map((x) => (x.id === id ? item : x)) : [item, ...list];
+          next = { ...prev, [key]: updatedList } as SchoolSnapshot;
+        }
+        if (auditAction) {
+          next = {
+            ...next,
+            auditLogs: [
+              {
+                id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                action: auditAction,
+                module: col,
+                detail: `ID: ${id}`,
+                actorName,
+                actorEmail,
+                timestamp: nowIso,
+                ownerId,
+              },
+              ...next.auditLogs,
+            ],
+          };
+        }
+        dataRef.current = next;
+        saveDemoSnapshot(next);
+        setData(next);
+        return;
+      }
+
+      await saveOwnedDoc(col, id, payload, ownerId);
+      if (auditAction) {
+        await appendAuditLog(ownerId, actorName, actorEmail, auditAction, col, `ID: ${id}`);
+      }
+      await refreshData();
+    },
+    [ownerId, demoMode, actorName, actorEmail, refreshData],
+  );
+
+  const deleteGeneric = useCallback(
+    async (col: string, id: string) => {
+      if (!ownerId) return;
+      if (demoMode) {
+        const prev = dataRef.current;
+        const nowIso = new Date().toISOString();
+        const key = col as keyof SchoolSnapshot;
+        const list = Array.isArray(prev[key]) ? (prev[key] as Array<{ id: string }>) : [];
+        const next: SchoolSnapshot = {
+          ...prev,
+          [key]: list.filter((x) => x.id !== id),
+          auditLogs: [
+            {
+              id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              action: 'DELETE',
+              module: col,
+              detail: `Hapus ID: ${id}`,
+              actorName,
+              actorEmail,
+              timestamp: nowIso,
+              ownerId,
+            },
+            ...prev.auditLogs,
+          ],
+        } as SchoolSnapshot;
+        dataRef.current = next;
+        saveDemoSnapshot(next);
+        setData(next);
+        return;
+      }
+
+      await deleteOwnedDoc(col, id);
+      await appendAuditLog(ownerId, actorName, actorEmail, 'DELETE', col, `Hapus ID: ${id}`);
+      await refreshData();
+    },
+    [ownerId, demoMode, actorName, actorEmail, refreshData],
+  );
+
+  const saveLessonAttendanceBatch = useCallback(
+    async (entries: ProgramSessionAttendance[]) => {
+      if (!ownerId || entries.length === 0) return;
+      if (demoMode) {
+        const prev = dataRef.current;
+        const nowIso = new Date().toISOString();
+        const incomingMap = new Map(entries.map((e) => [e.id, { ...e, ownerId, updatedAt: nowIso }]));
+        const remaining = prev.lessonAttendance.filter((item) => !incomingMap.has(item.id));
+        const next: SchoolSnapshot = {
+          ...prev,
+          lessonAttendance: [...Array.from(incomingMap.values()), ...remaining],
+          auditLogs: [
+            {
+              id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              action: 'SAVE_SESSION_ATTENDANCE',
+              module: 'lessonAttendance',
+              detail: `${entries[0].program} · ${entries[0].subjectOrGroup} (${entries[0].date}, ${entries.length} siswa)`,
+              actorName,
+              actorEmail,
+              timestamp: nowIso,
+              ownerId,
+            },
+            ...prev.auditLogs,
+          ],
+        };
+        dataRef.current = next;
+        saveDemoSnapshot(next);
+        setData(next);
+        notify(`Checklist kehadiran ${entries[0].program} (${entries.length} siswa) tersimpan.`, 'success');
+        return;
+      }
+
+      for (const entry of entries) {
+        await saveOwnedDoc('lessonAttendance', entry.id, entry as unknown as Record<string, unknown>, ownerId);
+      }
+      await appendAuditLog(
+        ownerId,
+        actorName,
+        actorEmail,
+        'SAVE_SESSION_ATTENDANCE',
+        'lessonAttendance',
+        `${entries[0].program} · ${entries[0].subjectOrGroup} (${entries.length} siswa)`,
+      );
+      await refreshData();
+      notify(`Checklist kehadiran ${entries[0].program} (${entries.length} siswa) tersimpan.`, 'success');
+    },
+    [ownerId, demoMode, actorName, actorEmail, refreshData, notify],
+  );
+
+  const handleRoleSwitch = async (nextRole: UserRole) => {
+    if (!profile) return;
+    const updatedProfile = { ...profile, activeRole: nextRole };
+    setProfile(updatedProfile);
+    setActiveModule(getDefaultModuleForRole(nextRole));
+    if (demoMode) {
+      saveDemoSession(updatedProfile);
+      notify(`Beralih ke tampilan ${ROLE_LABELS[nextRole]}.`, 'info');
+      return;
+    }
+    try {
+      await updateUserActiveRole(profile.uid, nextRole);
+      notify(`Beralih ke tampilan ${ROLE_LABELS[nextRole]}.`, 'info');
+    } catch {
+      notify('Gagal menyimpan peran aktif.', 'error');
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    if (!ownerId) return;
+    setIsSeeding(true);
+    try {
+      if (demoMode) {
+        const fresh = resetDemoSnapshot(ownerId);
+        setData(fresh);
+        notify('Data contoh demo berhasil direset ke kondisi awal.', 'success');
+      } else {
+        await seedDemoSchoolData(ownerId, actorName, actorEmail);
+        await refreshData();
+        notify('Data awal demonstrasi berhasil dimuat ke basis data.', 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat data demonstrasi.', 'error');
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const commitSnapshot = useCallback(
+    (next: SchoolSnapshot) => {
+      dataRef.current = next;
+      if (demoMode) {
+        saveDemoSnapshot(next);
+      }
+      setData(next);
+    },
+    [demoMode],
+  );
+
+  const handleClearAllData = useCallback(() => {
+    const prev = dataRef.current;
+    const clean = clearAllSchoolData(ownerId || 'demo_admin', prev.settings, prev.managedUsers);
+    dataRef.current = clean;
+    setData(clean);
+    setActiveModule('dashboard');
+    notify(
+      'Seluruh data berhasil dibersihkan. Mode Demo dinonaktifkan dan aplikasi siap digunakan.',
+      'success',
+    );
+  }, [ownerId, notify]);
+
+  const appendLocalAudit = useCallback(
+    (prev: SchoolSnapshot, action: string, moduleName: string, detail: string): SchoolSnapshot['auditLogs'] => [
+      {
+        id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        action,
+        module: moduleName,
+        detail,
+        actorName,
+        actorEmail,
+        timestamp: new Date().toISOString(),
+        ownerId,
+      },
+      ...prev.auditLogs,
+    ],
+    [actorName, actorEmail, ownerId],
+  );
+
+  const handleApplyPromotion = useCallback(
+    async (params: {
+      selectedStudentIds: string[];
+      sourceYear: string;
+      targetYear: string;
+      targetSemester: 'Ganjil' | 'Genap';
+      sourceClass: ClassRoom | null;
+      targetClass: ClassRoom | null;
+      actionType: Exclude<EnrollmentStatus, 'Aktif'>;
+      notes: string;
+    }) => {
+      const prev = dataRef.current;
+      const result = applyPromotionBatch({
+        students: prev.students,
+        enrollments: prev.enrollmentHistory,
+        selectedStudentIds: params.selectedStudentIds,
+        sourceYear: params.sourceYear,
+        targetYear: params.targetYear,
+        targetSemester: params.targetSemester,
+        sourceClass: params.sourceClass,
+        targetClass: params.targetClass,
+        actionType: params.actionType,
+        actorName,
+        notes: params.notes,
+        ownerId,
+      });
+
+      const detail = `${params.actionType} untuk ${result.batch.studentSnapshots.length} siswa (${params.sourceYear} → ${params.targetYear} ${params.targetSemester})`;
+      const next: SchoolSnapshot = {
+        ...prev,
+        students: result.students,
+        enrollmentHistory: result.enrollments,
+        promotionBatches: [result.batch, ...prev.promotionBatches],
+        auditLogs: appendLocalAudit(prev, 'PROMOTE_STUDENTS', 'promotions', detail),
+      };
+      commitSnapshot(next);
+
+      if (!demoMode) {
+        await saveOwnedDoc('promotionBatches', result.batch.id, result.batch as unknown as Record<string, unknown>, ownerId);
+        await appendAuditLog(ownerId, actorName, actorEmail, 'PROMOTE_STUDENTS', 'promotions', detail);
+      }
+      notify(`Berhasil memproses ${params.actionType} untuk ${result.batch.studentSnapshots.length} siswa.`, 'success');
+    },
+    [actorName, actorEmail, ownerId, demoMode, appendLocalAudit, commitSnapshot, notify],
+  );
+
+  const handleRevertPromotion = useCallback(
+    async (batch: PromotionBatchRecord) => {
+      const prev = dataRef.current;
+      const reverted = revertPromotionBatch(prev.students, prev.enrollmentHistory, batch, actorName);
+      const detail = `Pembatalan batch ${batch.actionType} (${batch.studentSnapshots.length} siswa)`;
+      const next: SchoolSnapshot = {
+        ...prev,
+        students: reverted.students,
+        enrollmentHistory: reverted.enrollments,
+        promotionBatches: prev.promotionBatches.map((b) => (b.id === batch.id ? reverted.batch : b)),
+        auditLogs: appendLocalAudit(prev, 'REVERT_PROMOTION', 'promotions', detail),
+      };
+      commitSnapshot(next);
+      if (!demoMode) {
+        await appendAuditLog(ownerId, actorName, actorEmail, 'REVERT_PROMOTION', 'promotions', detail);
+      }
+      notify('Batch perpindahan kelas berhasil dibatalkan dan dipulihkan.', 'success');
+    },
+    [actorName, actorEmail, ownerId, demoMode, appendLocalAudit, commitSnapshot, notify],
+  );
+
+  const handleCreateBackup = useCallback(
+    async (type: DatabaseBackupRecord['type'], customLabel?: string) => {
+      const prev = dataRef.current;
+      const nowIso = new Date().toISOString();
+      try {
+        const record = buildBackupRecord({
+          snapshot: prev as unknown as Record<string, unknown>,
+          label: customLabel || `Backup ${type} (${nowIso.slice(0, 16).replace('T', ' ')})`,
+          type,
+          createdBy: actorName,
+          ownerId,
+          nowIso,
+        });
+        const retention = Math.max(3, prev.settings.backupSchedule?.retentionCount || 10);
+        const nextBackups = [record, ...prev.backups].slice(0, retention);
+        const nextSettings: SchoolSettings = {
+          ...prev.settings,
+          backupSchedule: {
+            enabled: prev.settings.backupSchedule?.enabled ?? true,
+            intervalHours: prev.settings.backupSchedule?.intervalHours ?? 24,
+            retentionCount: retention,
+            lastRunAt: nowIso,
+          },
+          updatedAt: nowIso,
+        };
+        const next: SchoolSnapshot = {
+          ...prev,
+          backups: nextBackups,
+          settings: nextSettings,
+          auditLogs: appendLocalAudit(
+            prev,
+            'CREATE_BACKUP',
+            'backups',
+            `${record.type}: ${record.label} (${record.totalRecords} data, checksum ${record.checksum})`,
+          ),
+        };
+        commitSnapshot(next);
+        if (type !== 'Terjadwal') {
+          notify(`Backup berhasil dibuat (${record.totalRecords} data, checksum ${record.checksum}).`, 'success');
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : 'Gagal membuat backup database.';
+        const failRecord: DatabaseBackupRecord = {
+          id: `bkp_fail_${Date.now().toString(36)}`,
+          label: customLabel || `Backup ${type} Gagal`,
+          type,
+          status: 'Gagal',
+          createdAt: nowIso,
+          createdBy: actorName,
+          totalRecords: 0,
+          sizeBytes: 0,
+          checksum: '-',
+          includesDocumentsMeta: false,
+          payloadJson: '',
+          errorMessage: errMsg,
+          ownerId,
+        };
+        const failNotif: NotificationItem = {
+          id: `ntf_bkp_fail_${Date.now().toString(36)}`,
+          title: 'Backup Database Gagal',
+          body: errMsg,
+          category: 'Sistem',
+          targetRole: 'administrator',
+          read: false,
+          createdAt: nowIso,
+          ownerId,
+        };
+        commitSnapshot({
+          ...prev,
+          backups: [failRecord, ...prev.backups],
+          notifications: [failNotif, ...prev.notifications],
+          auditLogs: appendLocalAudit(prev, 'BACKUP_FAILED', 'backups', errMsg),
+        });
+        notify(`Backup gagal: ${errMsg}`, 'error');
+      }
+    },
+    [actorName, ownerId, appendLocalAudit, commitSnapshot, notify],
+  );
+
+  const handleTestBackup = useCallback(
+    async (backupId: string, ok: boolean) => {
+      const prev = dataRef.current;
+      const nowIso = new Date().toISOString();
+      const next: SchoolSnapshot = {
+        ...prev,
+        backups: prev.backups.map((b) =>
+          b.id === backupId ? { ...b, lastRestoreTestAt: nowIso, lastRestoreTestOk: ok } : b,
+        ),
+        auditLogs: appendLocalAudit(
+          prev,
+          'TEST_RESTORE',
+          'backups',
+          `Uji restore ${backupId}: ${ok ? 'LULUS' : 'GAGAL'}`,
+        ),
+      };
+      commitSnapshot(next);
+    },
+    [appendLocalAudit, commitSnapshot],
+  );
+
+  const handleConnectDrive = useCallback(async (): Promise<string | null> => {
+    try {
+      const { accessToken: token, email } = await connectGoogleDriveForBackup();
+      setAccessToken(token);
+      notify(`Google Drive terhubung (${email}).`, 'success');
+      return token;
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menghubungkan Google Drive. Pastikan pop-up browser diizinkan.',
+        'error',
+      );
+      return null;
+    }
+  }, [notify]);
+
+  const handleAttachDriveBackup = useCallback(
+    async (backupId: string, driveFileId: string, driveLink: string) => {
+      const prev = dataRef.current;
+      const next: SchoolSnapshot = {
+        ...prev,
+        backups: prev.backups.map((b) =>
+          b.id === backupId
+            ? {
+                ...b,
+                driveFileId,
+                driveLink,
+                driveBackupSummary: `Tersimpan di Google Drive (${driveFileId})`,
+              }
+            : b,
+        ),
+        auditLogs: appendLocalAudit(
+          prev,
+          'UPLOAD_BACKUP_DRIVE',
+          'backups',
+          `Backup ${backupId} diunggah ke Google Drive (${driveFileId}).`,
+        ),
+      };
+      commitSnapshot(next);
+    },
+    [appendLocalAudit, commitSnapshot],
+  );
+
+  const handleRestoreBackup = useCallback(
+    async (payloadJson: string, label: string) => {
+      const check = validateBackupPayload(payloadJson);
+      if (!check.ok || !check.parsed) {
+        notify(`Pemulihan dibatalkan: ${check.error || 'Data tidak valid.'}`, 'error');
+        return;
+      }
+      const prev = dataRef.current;
+      const safetyBackup = buildBackupRecord({
+        snapshot: prev as unknown as Record<string, unknown>,
+        label: `Backup Keselamatan Pra-Pemulihan (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`,
+        type: 'Pra-Pemulihan',
+        createdBy: actorName,
+        ownerId,
+      });
+      const restored = check.parsed as unknown as Partial<SchoolSnapshot>;
+      const next: SchoolSnapshot = {
+        ...prev,
+        ...restored,
+        backups: [safetyBackup, ...prev.backups].slice(0, 20),
+        academicArchives: Array.isArray(restored.academicArchives)
+          ? restored.academicArchives
+          : prev.academicArchives,
+        auditLogs: appendLocalAudit(
+          prev,
+          'RESTORE_BACKUP',
+          'backups',
+          `Pemulihan dari "${label}" (${check.totalRecords} data). Backup keselamatan: ${safetyBackup.id}`,
+        ),
+      };
+      commitSnapshot(next);
+      notify('Database berhasil dipulihkan dengan backup keselamatan pra-pemulihan.', 'success');
+    },
+    [actorName, ownerId, appendLocalAudit, commitSnapshot, notify],
+  );
+
+  const handleSaveBackupSchedule = useCallback(
+    async (schedule: BackupScheduleConfig) => {
+      const prev = dataRef.current;
+      const nextSettings: SchoolSettings = {
+        ...prev.settings,
+        backupSchedule: schedule,
+        updatedAt: new Date().toISOString(),
+      };
+      commitSnapshot({
+        ...prev,
+        settings: nextSettings,
+        auditLogs: appendLocalAudit(
+          prev,
+          'UPDATE_BACKUP_SCHEDULE',
+          'backups',
+          `Auto-backup ${schedule.enabled ? 'aktif' : 'nonaktif'}, interval ${schedule.intervalHours} jam`,
+        ),
+      });
+    },
+    [appendLocalAudit, commitSnapshot],
+  );
+
+  const handleCreateAcademicArchive = useCallback(
+    async (academicYear: string, semester: 'Ganjil' | 'Genap', label: string) => {
+      const prev = dataRef.current;
+      const nowIso = new Date().toISOString();
+      const summaryObj = {
+        academicYear,
+        semester,
+        archivedAt: nowIso,
+        archivedBy: actorName,
+        students: prev.students.map((s) => `${s.name} (${s.nis}) - ${s.className}`),
+        gradesCount: prev.grades.length,
+        tahfizCount: prev.tahfizRecords.length,
+        ummiCount: prev.ummiRecords.length,
+        diniyahCount: prev.diniyahRecords.length,
+        documentsCount: prev.documents.length,
+        reportsCount: prev.reportApprovals.length,
+        monthlyReportsCount: prev.monthlyReports.length,
+      };
+      const archive: AcademicArchiveRecord = {
+        id: `arc_${academicYear.replace('/', '')}_${semester}_${Date.now().toString(36)}`,
+        academicYear,
+        semester,
+        label,
+        archivedAt: nowIso,
+        archivedBy: actorName,
+        studentCount: prev.students.length,
+        gradeCount: prev.grades.length,
+        tahfizCount: prev.tahfizRecords.length,
+        ummiCount: prev.ummiRecords.length,
+        diniyahCount: prev.diniyahRecords.length,
+        documentCount: prev.documents.length,
+        reportCount: prev.reportApprovals.length,
+        monthlyReportCount: prev.monthlyReports.length,
+        summaryJson: JSON.stringify(summaryObj, null, 2),
+        ownerId,
+      };
+      commitSnapshot({
+        ...prev,
+        academicArchives: [archive, ...prev.academicArchives],
+        auditLogs: appendLocalAudit(prev, 'CREATE_ARCHIVE', 'backups', `Arsip tahunan: ${label}`),
+      });
+      notify(`Arsip akademik "${label}" berhasil disimpan.`, 'success');
+    },
+    [actorName, ownerId, appendLocalAudit, commitSnapshot, notify],
+  );
+
+  // Automatic scheduled backup check (only when authenticated as admin/demo)
+  useEffect(() => {
+    if (!demoMode || !profile || !profile.roles?.includes('administrator')) return;
+    const runCheck = () => {
+      const sched = dataRef.current.settings.backupSchedule;
+      if (!sched?.enabled) return;
+      const intervalMs = Math.max(1, sched.intervalHours || 24) * 3600 * 1000;
+      const lastMs = sched.lastRunAt ? Date.parse(sched.lastRunAt) : 0;
+      if (!lastMs || Date.now() - lastMs >= intervalMs) {
+        void handleCreateBackup('Terjadwal', 'Backup Otomatis Terjadwal');
+      }
+    };
+    const timer = window.setInterval(runCheck, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [demoMode, profile, handleCreateBackup]);
+
+  const unreadNotifications = data.notifications.filter((n) => !n.read).length;
+
+  // Loading gate before Firebase auth resolves
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F7FA]">
+        <div className="text-center space-y-3">
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-2 border-[#CFD8DC] border-t-[#546E7A]" />
+          <p className="text-sm font-medium text-[#546E7A]">Menyiapkan ruang kerja Al Ikhlash...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed-out login screen (username/password + role selector)
+  if (!demoMode && !firebaseUser) {
+    const loginSettings = loadDemoSnapshot('demo_admin').settings;
+    return (
+      <>
+        <SignedOutScreen
+          onLogin={handleDemoLogin}
+          isSigningIn={isSigningIn}
+          errorNotice={authError}
+          schoolName={loginSettings.schoolName}
+          schoolLogoUrl={loginSettings.schoolLogoUrl || undefined}
+          academicYearLabel={`Tahun Ajaran ${loginSettings.activeAcademicYear} · Semester ${loginSettings.activeSemester}`}
+          demoModeEnabled={loginSettings.demoModeEnabled !== false}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  const effectiveSchoolLogo = data.settings.schoolLogoUrl || schoolCrestLogo;
+  const activeManagedUser = profile
+    ? data.managedUsers.find((u) => u.id === profile.uid)
+    : undefined;
+
+  const isAdmin = activeRole === 'administrator';
+  const readOnlyForParent = activeRole === 'orang_tua';
+  const linkedStudentIds = profile?.linkedStudentIds ?? [];
+  const hasStudentScope = readOnlyForParent && linkedStudentIds.length > 0;
+  const assignedHomeroom =
+    activeRole === 'guru_kelas'
+      ? getHomeroomClassForTeacher(actorName, data.classes, data.teacherAssignments)
+      : null;
+
+  const scopedStudents = hasStudentScope
+    ? data.students.filter((s) => linkedStudentIds.includes(s.id))
+    : assignedHomeroom
+      ? data.students.filter(
+          (s) => s.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+        )
+      : data.students;
+  const scopedStudentIdSet = new Set(scopedStudents.map((s) => s.id));
+  const scopedStudentNameSet = new Set(scopedStudents.map((s) => s.name.toLowerCase()));
+
+  const roleDiniyahClasses =
+    activeRole === 'guru_diniyah'
+      ? getTeacherDiniyahClasses(actorName, data.classes, data.teacherAssignments, data.lessonSchedules)
+      : [];
+
+  const roleProgramStudentNames = (() => {
+    if (activeRole === 'guru_tahfiz' || activeRole === 'guru_ummi') {
+      const program = activeRole === 'guru_tahfiz' ? 'Tahfiz' : 'Ummi';
+      const myGroups = getTeacherProgramGroups(actorName, data.programGroups, program);
+      const idSet = new Set(myGroups.flatMap((g) => g.studentIds));
+      return new Set(
+        data.students
+          .filter((s) => idSet.has(s.id))
+          .map((s) => s.name.trim().toLowerCase()),
+      );
+    }
+    if (activeRole === 'guru_diniyah' && roleDiniyahClasses.length > 0) {
+      const clsSet = new Set(roleDiniyahClasses.map((c) => c.toLowerCase()));
+      return new Set(
+        data.students
+          .filter((s) => clsSet.has(s.className.toLowerCase()))
+          .map((s) => s.name.trim().toLowerCase()),
+      );
+    }
+    return scopedStudentNameSet;
+  })();
+
+  const scopedMessages = filterMessagesForRole({
+    messages: data.messages,
+    activeRole,
+    actorName,
+    scopedStudentNames: roleProgramStudentNames,
+    diniyahClasses: roleDiniyahClasses,
+  });
+
+  const scopedData: SchoolSnapshot = hasStudentScope
+    ? {
+        ...data,
+        students: scopedStudents,
+        attendanceRecords: data.attendanceRecords.filter((r) => linkedStudentIds.includes(r.studentId)),
+        tahfizRecords: data.tahfizRecords.filter((r) => linkedStudentIds.includes(r.studentId)),
+        ummiRecords: data.ummiRecords.filter((r) => linkedStudentIds.includes(r.studentId)),
+        diniyahRecords: data.diniyahRecords.filter((r) => linkedStudentIds.includes(r.studentId)),
+        grades: data.grades.filter((r) => linkedStudentIds.includes(r.studentId)),
+        dailyReports: data.dailyReports.filter((r) => linkedStudentIds.includes(r.studentId)),
+        incidents: data.incidents.filter((r) => linkedStudentIds.includes(r.studentId) && r.sharedWithParent),
+        lessonAttendance: data.lessonAttendance.filter((r) => linkedStudentIds.includes(r.studentId)),
+        messages: scopedMessages,
+      }
+    : assignedHomeroom
+      ? {
+          ...data,
+          students: scopedStudents,
+          attendanceRecords: data.attendanceRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          tahfizRecords: data.tahfizRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          ummiRecords: data.ummiRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          diniyahRecords: data.diniyahRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          grades: data.grades.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          dailyReports: data.dailyReports.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          incidents: data.incidents.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          journals: data.journals.filter(
+            (j) =>
+              !j.className ||
+              j.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+          ),
+          lessonSchedules: data.lessonSchedules.filter(
+            (ls) => ls.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+          ),
+          lessonAttendance: data.lessonAttendance.filter((r) => scopedStudentIdSet.has(r.studentId)),
+          messages: scopedMessages,
+        }
+      : {
+          ...data,
+          messages: scopedMessages,
+        };
+
+  const renderView = () => {
+    if (isLoadingData && data.students.length === 0 && !data.settings.id) {
+      return (
+        <div className="flex h-64 items-center justify-center">
+          <div className="text-center space-y-2">
+            <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-[#CFD8DC] border-t-[#546E7A]" />
+            <p className="text-xs text-[#78909C]">Memuat data akademik...</p>
+          </div>
+        </div>
+      );
+    }
+
+    switch (activeModule) {
+      case 'dashboard':
+        return (
+          <DashboardView
+            role={activeRole}
+            userName={actorName}
+            teacherClassName={assignedHomeroom?.name}
+            assignedSubjects={profile?.assignedSubjects}
+            isAdmin={isAdmin}
+            data={scopedData}
+            lessonSchedules={scopedData.lessonSchedules}
+            sessionAttendance={scopedData.lessonAttendance}
+            programGroups={data.programGroups}
+            teacherAssignments={data.teacherAssignments}
+            classes={data.classes}
+            onNavigate={setActiveModule}
+            onSeedDemo={handleSeedDemo}
+            onSaveAttendanceBatch={saveLessonAttendanceBatch}
+            onSaveJournal={(journal) =>
+              saveGeneric('journals', journal.id, journal as unknown as Record<string, unknown>, 'SAVE_JOURNAL')
+            }
+            onSaveDailyReport={(report) =>
+              saveGeneric('dailyReports', report.id, report as unknown as Record<string, unknown>, 'SAVE_DAILY_REPORT')
+            }
+            onSaveIncident={(incident) =>
+              saveGeneric('incidents', incident.id, incident as unknown as Record<string, unknown>, 'SAVE_INCIDENT')
+            }
+            onSaveTahfiz={(record) =>
+              saveGeneric('tahfizRecords', record.id, record as unknown as Record<string, unknown>, 'SAVE_TAHFIZ')
+            }
+            onSaveUmmi={(record) =>
+              saveGeneric('ummiRecords', record.id, record as unknown as Record<string, unknown>, 'SAVE_UMMI')
+            }
+            onDeleteDoc={(col, id) => deleteGeneric(col, id)}
+            isSeeding={isSeeding}
+          />
+        );
+      case 'parent_portal':
+        return <ParentPortalView data={scopedData} onNavigate={setActiveModule} />;
+      case 'students':
+        return (
+          <StudentsView
+            students={scopedData.students}
+            classes={data.classes}
+            managedUsers={data.managedUsers}
+            schoolName={data.settings.schoolName}
+            schoolLogoUrl={effectiveSchoolLogo}
+            academicYear={data.settings.activeAcademicYear}
+            onNotify={notify}
+            onSave={async (stu) => {
+              const isNew = !stu.id;
+              const id = stu.id || `stu_${Date.now().toString(36)}`;
+              await saveGeneric(
+                'students',
+                id,
+                { ...stu, id } as unknown as Record<string, unknown>,
+                isNew ? 'CREATE_STUDENT' : 'UPDATE_STUDENT',
+              );
+              if (isNew) {
+                const autoAcc = buildAutoStudentAccount({
+                  studentId: id,
+                  name: stu.name,
+                  nisn: stu.nisn,
+                  nis: stu.nis,
+                  parentEmail: stu.parentEmail,
+                  existingUsernames: dataRef.current.managedUsers.map((u) => u.username),
+                  ownerId,
+                });
+                await saveGeneric(
+                  'managedUsers',
+                  autoAcc.id,
+                  autoAcc as unknown as Record<string, unknown>,
+                  'AUTO_CREATE_STUDENT_USER',
+                );
+                notify(
+                  `Siswa & akun otomatis dibuat — Username: ${autoAcc.username} · Password: ${DEFAULT_STUDENT_PASSWORD}`,
+                  'success',
+                );
+              } else {
+                notify('Data siswa berhasil diperbarui.', 'success');
+              }
+            }}
+            onImportStudents={async (imported: Student[]) => {
+              const prev = dataRef.current;
+              const nowIso = new Date().toISOString();
+              const existingUsernames = prev.managedUsers.map((u) => u.username);
+              const newStudents: Student[] = [];
+              const newUsers: ManagedUser[] = [];
+
+              for (const stu of imported) {
+                const sid = stu.id || `stu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+                const normalizedStu: Student = { ...stu, id: sid, ownerId, updatedAt: nowIso };
+                newStudents.push(normalizedStu);
+                const autoAcc = buildAutoStudentAccount({
+                  studentId: sid,
+                  name: normalizedStu.name,
+                  nisn: normalizedStu.nisn,
+                  nis: normalizedStu.nis,
+                  parentEmail: normalizedStu.parentEmail,
+                  existingUsernames: [...existingUsernames, ...newUsers.map((u) => u.username)],
+                  ownerId,
+                });
+                newUsers.push(autoAcc);
+              }
+
+              const next: SchoolSnapshot = {
+                ...prev,
+                students: [...newStudents, ...prev.students],
+                managedUsers: [...newUsers, ...prev.managedUsers],
+                auditLogs: appendLocalAudit(
+                  prev,
+                  'IMPORT_STUDENTS',
+                  'students',
+                  `Import Excel ${newStudents.length} siswa + akun otomatis (${DEFAULT_STUDENT_PASSWORD})`,
+                ),
+              };
+              commitSnapshot(next);
+              if (!demoMode) {
+                for (const s of newStudents) {
+                  await saveOwnedDoc('students', s.id, s as unknown as Record<string, unknown>, ownerId);
+                }
+                await appendAuditLog(
+                  ownerId,
+                  actorName,
+                  actorEmail,
+                  'IMPORT_STUDENTS',
+                  'students',
+                  `Import Excel ${newStudents.length} siswa`,
+                );
+              }
+              notify(`${newStudents.length} siswa berhasil diimpor beserta akun otomatis.`, 'success');
+            }}
+            onDelete={async (id) => {
+              await deleteGeneric('students', id);
+              notify('Data siswa dihapus.', 'success');
+            }}
+          />
+        );
+      case 'buku_induk':
+        return (
+          <BukuIndukView
+            students={scopedData.students}
+            settings={data.settings}
+            enrollmentHistory={data.enrollmentHistory}
+            teacherAssignments={data.teacherAssignments}
+            grades={scopedData.grades}
+            tahfizRecords={scopedData.tahfizRecords}
+            ummiRecords={scopedData.ummiRecords}
+            diniyahRecords={scopedData.diniyahRecords}
+            attendanceRecords={scopedData.attendanceRecords}
+            incidents={scopedData.incidents}
+            dailyReports={scopedData.dailyReports}
+            documents={data.documents}
+            scopedClassName={assignedHomeroom?.name}
+            onNotify={notify}
+          />
+        );
+      case 'promotions':
+        return (
+          <PromotionView
+            students={data.students}
+            classes={data.classes}
+            settings={data.settings}
+            enrollmentHistory={data.enrollmentHistory}
+            promotionBatches={data.promotionBatches}
+            onApplyPromotion={handleApplyPromotion}
+            onRevertBatch={handleRevertPromotion}
+            onNotify={notify}
+          />
+        );
+      case 'teachers':
+      case 'classes':
+        return (
+          <MasterStaffView
+            key={activeModule}
+            mode={activeModule}
+            teachers={data.teachers}
+            students={data.students}
+            classes={data.classes}
+            subjects={data.subjects}
+            academicYears={data.academicYears}
+            assignments={data.teacherAssignments}
+            lessonSchedules={data.lessonSchedules}
+            programGroups={data.programGroups}
+            dutySchedules={data.dutySchedules}
+            managedUsers={data.managedUsers}
+            schoolName={data.settings.schoolName}
+            activeAcademicYear={data.settings.activeAcademicYear}
+            activeSemester={data.settings.activeSemester}
+            readOnly={activeRole === 'kepala_sekolah'}
+            onNotify={notify}
+            onAssignStudentsToClass={async (classId, className, studentIds) => {
+              const prev = dataRef.current;
+              const idSet = new Set(studentIds);
+              const nowIso = new Date().toISOString();
+              const updatedStudents = prev.students.map((s) => {
+                if (idSet.has(s.id)) {
+                  return { ...s, classId, className, updatedAt: nowIso };
+                }
+                return s;
+              });
+              commitSnapshot({
+                ...prev,
+                students: updatedStudents,
+                auditLogs: appendLocalAudit(
+                  prev,
+                  'ASSIGN_ROMBEL_STUDENTS',
+                  'classes',
+                  `Menempatkan ${studentIds.length} siswa ke ${className}`,
+                ),
+              });
+              if (!demoMode) {
+                for (const s of updatedStudents.filter((st) => idSet.has(st.id))) {
+                  await saveOwnedDoc('students', s.id, s as unknown as Record<string, unknown>, ownerId);
+                }
+              }
+            }}
+            onSaveProgramGroup={async (group: ProgramGroup) => {
+              const prev = dataRef.current;
+              const nowIso = new Date().toISOString();
+              const cleanGroup: ProgramGroup = { ...group, ownerId, updatedAt: nowIso };
+              const exists = prev.programGroups.some((g) => g.id === group.id);
+              const nextGroups = exists
+                ? prev.programGroups.map((g) => (g.id === group.id ? cleanGroup : g))
+                : [cleanGroup, ...prev.programGroups];
+              const idSet = new Set(group.studentIds);
+              // Keep Student.tahfizGroup / ummiGroup synced with Manajemen Akademik group membership
+              const updatedStudents = prev.students.map((s) => {
+                if (group.program === 'Tahfiz') {
+                  if (idSet.has(s.id)) return { ...s, tahfizGroup: group.name, updatedAt: nowIso };
+                  if (s.tahfizGroup === group.name) return { ...s, tahfizGroup: '', updatedAt: nowIso };
+                } else {
+                  if (idSet.has(s.id)) return { ...s, ummiGroup: group.name, updatedAt: nowIso };
+                  if (s.ummiGroup === group.name) return { ...s, ummiGroup: '', updatedAt: nowIso };
+                }
+                return s;
+              });
+              commitSnapshot({
+                ...prev,
+                programGroups: nextGroups,
+                students: updatedStudents,
+                auditLogs: appendLocalAudit(
+                  prev,
+                  'UPSERT_PROGRAM_GROUP',
+                  'programGroups',
+                  `${group.program} "${group.name}" — ${group.teacherName} (${group.studentIds.length} siswa)`,
+                ),
+              });
+              if (!demoMode) {
+                await saveOwnedDoc('programGroups', cleanGroup.id, cleanGroup as unknown as Record<string, unknown>, ownerId);
+              }
+            }}
+            onSaveTeacherAssignment={async (assignment: TeacherAssignment) => {
+              const prev = dataRef.current;
+              const nowIso = new Date().toISOString();
+              const previousAssignment =
+                prev.teacherAssignments.find((a) => a.id === assignment.id) ?? null;
+              const cleanAsg: TeacherAssignment = { ...assignment, ownerId, updatedAt: nowIso };
+              const exists = Boolean(previousAssignment);
+              let nextAssignments = exists
+                ? prev.teacherAssignments.map((a) => (a.id === assignment.id ? cleanAsg : a))
+                : [cleanAsg, ...prev.teacherAssignments];
+
+              // Sync ClassRoom.homeroomTeacher bidirectionally (and clear previous class if moved/unchecked)
+              const classSync = syncClassesFromHomeroomAssignment({
+                classes: prev.classes,
+                assignment: cleanAsg,
+                previousAssignment,
+              });
+              const nextClasses = classSync.classes;
+
+              // Ensure 1-to-1 homeroom ownership: strip this class from any OTHER teacher
+              const effectiveRoles = getEffectiveAssignmentRoles(cleanAsg);
+              let strippedOtherIds: string[] = [];
+              let updatedOtherAssignments: TeacherAssignment[] = [];
+              if (
+                cleanAsg.active !== false &&
+                effectiveRoles.includes('guru_umum') &&
+                (cleanAsg.homeroomClassId || cleanAsg.homeroomClassName)
+              ) {
+                const targetClass = nextClasses.find(
+                  (c) =>
+                    (cleanAsg.homeroomClassId && c.id === cleanAsg.homeroomClassId) ||
+                    (cleanAsg.homeroomClassName &&
+                      c.name.trim().toLowerCase() === cleanAsg.homeroomClassName.trim().toLowerCase()),
+                );
+                if (targetClass) {
+                  const dedupe = syncAssignmentFromClassHomeroom({
+                    classRoom: targetClass,
+                    teachers: prev.teachers,
+                    assignments: nextAssignments,
+                    academicYear: prev.settings.activeAcademicYear,
+                    semester: prev.settings.activeSemester,
+                    ownerId,
+                  });
+                  if (dedupe.changed) {
+                    nextAssignments = dedupe.assignments;
+                    strippedOtherIds = dedupe.deletedIds;
+                    updatedOtherAssignments = dedupe.upserted;
+                  }
+                }
+              }
+
+              // Sync matching teacher account non-coordinator teaching accesses & subjects
+              const tNorm = normalizeTeacherName(assignment.teacherName);
+              const matchedTeachingUsers = prev.managedUsers.map((u) => {
+                if (u.category !== 'guru') return u;
+                const uNorm = normalizeTeacherName(u.displayName);
+                if (!uNorm || !tNorm) return u;
+                const matched =
+                  (assignment.teacherId && u.id === `usr_tch_${assignment.teacherId}`) ||
+                  uNorm === tNorm ||
+                  uNorm.includes(tNorm.split(' ')[0]) ||
+                  tNorm.includes(uNorm.split(' ')[0]);
+                if (!matched || !assignment.selectedRoles?.length) return u;
+                const keepDuty = (u.teacherAccesses ?? []).includes('guru_piket')
+                  ? ['guru_piket' as const]
+                  : [];
+                const mergedAccesses = Array.from(new Set([...assignment.selectedRoles, ...keepDuty]));
+                const mergedSubjects = Array.from(
+                  new Set([
+                    ...(assignment.assignedSubjects ?? []),
+                    ...(assignment.diniyahSubjects ?? []),
+                  ]),
+                );
+                return {
+                  ...u,
+                  teacherAccesses: mergedAccesses,
+                  teacherAccess: mergedAccesses[0],
+                  assignedSubjects: mergedSubjects.length > 0 ? mergedSubjects : u.assignedSubjects,
+                  updatedAt: nowIso,
+                };
+              });
+
+              // Strictly sync coordinator access & coordinatorRoles from teacherAssignments
+              const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                nextAssignments,
+                prev.teachers,
+                matchedTeachingUsers,
+              );
+              const nextUsers = coordSync.users;
+
+              commitSnapshot({
+                ...prev,
+                teacherAssignments: nextAssignments,
+                managedUsers: nextUsers,
+                classes: nextClasses,
+                auditLogs: appendLocalAudit(
+                  prev,
+                  'UPSERT_TEACHER_ASSIGNMENT',
+                  'teacherAssignments',
+                  `${assignment.teacherName}: ${assignment.targetName}`,
+                ),
+              });
+              if (!demoMode) {
+                await saveOwnedDoc(
+                  'teacherAssignments',
+                  cleanAsg.id,
+                  cleanAsg as unknown as Record<string, unknown>,
+                  ownerId,
+                );
+                for (const other of updatedOtherAssignments) {
+                  if (other.id !== cleanAsg.id) {
+                    await saveOwnedDoc(
+                      'teacherAssignments',
+                      other.id,
+                      other as unknown as Record<string, unknown>,
+                      ownerId,
+                    );
+                  }
+                }
+                for (const delId of strippedOtherIds) {
+                  await deleteOwnedDoc('teacherAssignments', delId);
+                }
+                if (classSync.changedCount > 0) {
+                  for (const cls of nextClasses) {
+                    const prevCls = prev.classes.find((c) => c.id === cls.id);
+                    if (prevCls && prevCls.homeroomTeacher !== cls.homeroomTeacher) {
+                      await saveOwnedDoc(
+                        'classes',
+                        cls.id,
+                        cls as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                  }
+                }
+                if (coordSync.changedCount > 0) {
+                  for (const u of nextUsers) {
+                    const prevU = prev.managedUsers.find((pu) => pu.id === u.id);
+                    if (prevU && JSON.stringify(prevU) !== JSON.stringify(u)) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                  }
+                }
+              }
+            }}
+            onSaveDoc={async (col, id, payload) => {
+              const isNewTeacher =
+                col === 'teachers' && !dataRef.current.teachers.some((t) => t.id === id);
+              await saveGeneric(col, id, payload, `UPSERT_${col.toUpperCase()}`);
+              if (col === 'classes') {
+                const cur = dataRef.current;
+                const savedClass =
+                  cur.classes.find((c) => c.id === id) ??
+                  ({
+                    ...(payload as unknown as ClassRoom),
+                    id,
+                  } as ClassRoom);
+                const asgSync = syncAssignmentFromClassHomeroom({
+                  classRoom: savedClass,
+                  teachers: cur.teachers,
+                  assignments: cur.teacherAssignments,
+                  academicYear: cur.settings.activeAcademicYear,
+                  semester: cur.settings.activeSemester,
+                  ownerId,
+                });
+                if (asgSync.changed) {
+                  const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                    asgSync.assignments,
+                    cur.teachers,
+                    cur.managedUsers,
+                  );
+                  commitSnapshot({
+                    ...cur,
+                    teacherAssignments: asgSync.assignments,
+                    managedUsers: coordSync.users,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'SYNC_CLASS_HOMEROOM',
+                      'classes',
+                      `Sinkronisasi wali kelas ${savedClass.name}${
+                        savedClass.homeroomTeacher ? ` → ${savedClass.homeroomTeacher}` : ' (kosong)'
+                      } ke Penugasan Guru.`,
+                    ),
+                  });
+                  if (!demoMode) {
+                    for (const up of asgSync.upserted) {
+                      await saveOwnedDoc(
+                        'teacherAssignments',
+                        up.id,
+                        up as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                    for (const delId of asgSync.deletedIds) {
+                      await deleteOwnedDoc('teacherAssignments', delId);
+                    }
+                  }
+                }
+              }
+              if (col === 'dutySchedules') {
+                const cur = dataRef.current;
+                const synced = syncDutySchedulesToManagedUsers(
+                  cur.dutySchedules,
+                  cur.teachers,
+                  cur.managedUsers,
+                );
+                if (synced.changedCount > 0) {
+                  commitSnapshot({
+                    ...cur,
+                    managedUsers: synced.users,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'SYNC_DUTY_TO_USERS',
+                      'dutySchedules',
+                      `Sinkronisasi jadwal piket ke ${synced.changedCount} akun guru.`,
+                    ),
+                  });
+                }
+              }
+              if (isNewTeacher) {
+                const autoAcc = buildAutoTeacherAccount({
+                  teacherId: id,
+                  name: String(payload.name || 'Guru'),
+                  email: String(payload.email || ''),
+                  position: String(payload.position || ''),
+                  teachingFields: String(payload.teachingFields || ''),
+                  existingUsernames: dataRef.current.managedUsers.map((u) => u.username),
+                  ownerId,
+                });
+                await saveGeneric(
+                  'managedUsers',
+                  autoAcc.id,
+                  autoAcc as unknown as Record<string, unknown>,
+                  'AUTO_CREATE_TEACHER_USER',
+                );
+                notify(
+                  `Guru & akun otomatis dibuat — Username: ${autoAcc.username} · Password: ${DEFAULT_TEACHER_PASSWORD}`,
+                  'success',
+                );
+              }
+            }}
+            onDeleteDoc={async (col, id) => {
+              const deletedClass =
+                col === 'classes' ? dataRef.current.classes.find((c) => c.id === id) ?? null : null;
+              const deletedAsg =
+                col === 'teacherAssignments'
+                  ? dataRef.current.teacherAssignments.find((a) => a.id === id) ?? null
+                  : null;
+              await deleteGeneric(col, id);
+              if (col === 'classes') {
+                const cur = dataRef.current;
+                const asgSync = syncAssignmentFromClassHomeroom({
+                  classRoom: null,
+                  deletedClassId: id,
+                  deletedClassName: deletedClass?.name,
+                  teachers: cur.teachers,
+                  assignments: cur.teacherAssignments,
+                  academicYear: cur.settings.activeAcademicYear,
+                  semester: cur.settings.activeSemester,
+                  ownerId,
+                });
+                if (asgSync.changed) {
+                  const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                    asgSync.assignments,
+                    cur.teachers,
+                    cur.managedUsers,
+                  );
+                  commitSnapshot({
+                    ...cur,
+                    teacherAssignments: asgSync.assignments,
+                    managedUsers: coordSync.users,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'SYNC_CLASS_HOMEROOM',
+                      'classes',
+                      `Sinkronisasi hapus kelas ${deletedClass?.name || id} dari Penugasan Guru.`,
+                    ),
+                  });
+                  if (!demoMode) {
+                    for (const up of asgSync.upserted) {
+                      await saveOwnedDoc(
+                        'teacherAssignments',
+                        up.id,
+                        up as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                    for (const delId of asgSync.deletedIds) {
+                      await deleteOwnedDoc('teacherAssignments', delId);
+                    }
+                  }
+                }
+              }
+              if (col === 'teacherAssignments') {
+                const cur = dataRef.current;
+                const classSync = syncClassesFromHomeroomAssignment({
+                  classes: cur.classes,
+                  assignment: null,
+                  previousAssignment: deletedAsg,
+                });
+                const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                  cur.teacherAssignments,
+                  cur.teachers,
+                  cur.managedUsers,
+                );
+                if (classSync.changedCount > 0 || coordSync.changedCount > 0) {
+                  commitSnapshot({
+                    ...cur,
+                    classes: classSync.classes,
+                    managedUsers: coordSync.users,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'SYNC_ASSIGNMENT_DELETE',
+                      'teacherAssignments',
+                      `Sinkronisasi hapus penugasan ${deletedAsg?.teacherName || id} ke Kelas & Akses Koordinator.`,
+                    ),
+                  });
+                  if (!demoMode) {
+                    if (classSync.changedCount > 0) {
+                      for (const cls of classSync.classes) {
+                        const prevCls = cur.classes.find((c) => c.id === cls.id);
+                        if (prevCls && prevCls.homeroomTeacher !== cls.homeroomTeacher) {
+                          await saveOwnedDoc(
+                            'classes',
+                            cls.id,
+                            cls as unknown as Record<string, unknown>,
+                            ownerId,
+                          );
+                        }
+                      }
+                    }
+                    if (coordSync.changedCount > 0) {
+                      for (const u of coordSync.users) {
+                        const prevU = cur.managedUsers.find((pu) => pu.id === u.id);
+                        if (prevU && JSON.stringify(prevU) !== JSON.stringify(u)) {
+                          await saveOwnedDoc(
+                            'managedUsers',
+                            u.id,
+                            u as unknown as Record<string, unknown>,
+                            ownerId,
+                          );
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              if (col === 'dutySchedules') {
+                const cur = dataRef.current;
+                const synced = syncDutySchedulesToManagedUsers(
+                  cur.dutySchedules,
+                  cur.teachers,
+                  cur.managedUsers,
+                );
+                if (synced.changedCount > 0) {
+                  commitSnapshot({
+                    ...cur,
+                    managedUsers: synced.users,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'SYNC_DUTY_TO_USERS',
+                      'dutySchedules',
+                      `Sinkronisasi hapus jadwal piket ke ${synced.changedCount} akun guru.`,
+                    ),
+                  });
+                }
+              }
+            }}
+          />
+        );
+      case 'attendance': {
+        const isDutyTeacher = activeRole === 'guru_piket';
+        const todayDay = getIndonesianDayName();
+        const myDutyDays = getTeacherDutyDays(actorName, data.dutySchedules);
+        const isScheduledToday =
+          myDutyDays.length === 0
+            ? true
+            : isTeacherOnDutyToday(actorName, data.dutySchedules, todayDay);
+        return (
+          <AttendanceView
+            students={isDutyTeacher ? data.students : scopedData.students}
+            records={isDutyTeacher ? data.attendanceRecords : scopedData.attendanceRecords}
+            settings={data.settings}
+            officerName={actorName}
+            readOnly={readOnlyForParent}
+            isDutyTeacher={isDutyTeacher}
+            isScheduledToday={isScheduledToday}
+            scheduledDaysLabel={myDutyDays.length > 0 ? myDutyDays.join(', ') : undefined}
+            dutyScheduleNote={profile?.scheduleNote}
+            onSaveRecord={async (rec) => {
+              await saveGeneric(
+                'attendanceRecords',
+                rec.id,
+                rec as unknown as Record<string, unknown>,
+                'RECORD_ATTENDANCE',
+              );
+            }}
+          />
+        );
+      }
+      case 'tahfiz':
+        return (
+          <TahfizView
+            students={scopedData.students}
+            records={scopedData.tahfizRecords}
+            sessionAttendance={scopedData.lessonAttendance}
+            teacherName={actorName}
+            readOnly={readOnlyForParent}
+            isAdmin={isAdmin}
+            onSave={(rec) =>
+              saveGeneric('tahfizRecords', rec.id, rec as unknown as Record<string, unknown>, 'SAVE_TAHFIZ')
+            }
+            onDelete={(id) => deleteGeneric('tahfizRecords', id)}
+            onSaveAttendanceBatch={saveLessonAttendanceBatch}
+          />
+        );
+      case 'ummi':
+        return (
+          <UmmiView
+            students={scopedData.students}
+            records={scopedData.ummiRecords}
+            sessionAttendance={scopedData.lessonAttendance}
+            teacherName={actorName}
+            readOnly={readOnlyForParent}
+            isAdmin={isAdmin}
+            onSave={(rec) =>
+              saveGeneric('ummiRecords', rec.id, rec as unknown as Record<string, unknown>, 'SAVE_UMMI')
+            }
+            onDelete={(id) => deleteGeneric('ummiRecords', id)}
+            onSaveAttendanceBatch={saveLessonAttendanceBatch}
+          />
+        );
+      case 'diniyah':
+        return (
+          <DiniyahView
+            students={scopedData.students}
+            records={scopedData.diniyahRecords}
+            journals={data.journals}
+            assignments={data.assignments}
+            dailyReports={data.dailyReports}
+            incidents={data.incidents}
+            sessionAttendance={scopedData.lessonAttendance}
+            classes={data.classes.map((c) => c.name)}
+            teacherName={actorName}
+            readOnly={readOnlyForParent}
+            isAdmin={isAdmin}
+            onSave={(rec) =>
+              saveGeneric('diniyahRecords', rec.id, rec as unknown as Record<string, unknown>, 'SAVE_DINIYAH')
+            }
+            onDelete={(id) => deleteGeneric('diniyahRecords', id)}
+            onSaveJournal={(journal) =>
+              saveGeneric('journals', journal.id, journal as unknown as Record<string, unknown>, 'SAVE_DINIYAH_JOURNAL')
+            }
+            onDeleteJournal={(id) => deleteGeneric('journals', id)}
+            onSaveAttendanceBatch={saveLessonAttendanceBatch}
+            onSaveDoc={(col, id, payload) => saveGeneric(col, id, payload, `UPSERT_${col.toUpperCase()}`)}
+            onDeleteDoc={(col, id) => deleteGeneric(col, id)}
+          />
+        );
+      case 'academics': {
+        const isStrictMapelOnly = activeRole === 'guru_mapel';
+        const effectiveClassKey = assignedHomeroom?.name;
+        const effectiveWeights = resolveEffectiveGradeWeights(data.settings, effectiveClassKey);
+        return (
+          <AcademicsView
+            students={scopedData.students}
+            subjects={data.subjects}
+            grades={scopedData.grades}
+            journals={scopedData.journals}
+            dailyReports={scopedData.dailyReports}
+            incidents={scopedData.incidents}
+            assignments={data.assignments}
+            weights={effectiveWeights}
+            classKey={effectiveClassKey}
+            homeroomClassName={assignedHomeroom?.name}
+            availableClasses={data.classes.map((c) => c.name)}
+            teacherName={actorName}
+            readOnly={readOnlyForParent}
+            isAdmin={isAdmin}
+            assignedSubjects={isStrictMapelOnly ? profile?.assignedSubjects : undefined}
+            hideHomeroomTabs={isStrictMapelOnly}
+            onSaveGradeWeights={async (nextWeights: GradeWeights, clsKey?: string) => {
+              const prev = dataRef.current;
+              const nextSettings: SchoolSettings = clsKey
+                ? {
+                    ...prev.settings,
+                    classGradeWeights: {
+                      ...(prev.settings.classGradeWeights ?? {}),
+                      [clsKey]: nextWeights,
+                    },
+                  }
+                : { ...prev.settings, gradeWeights: nextWeights };
+              await saveGeneric(
+                'settings',
+                nextSettings.id || `settings_${ownerId.slice(0, 12)}`,
+                nextSettings as unknown as Record<string, unknown>,
+                'UPDATE_GRADE_WEIGHTS',
+              );
+              notify(
+                `Bobot penilaian ${clsKey ? `untuk ${clsKey}` : 'standar'} berhasil disimpan.`,
+                'success',
+              );
+            }}
+            onSaveDoc={(col, id, payload) => saveGeneric(col, id, payload, `UPSERT_${col.toUpperCase()}`)}
+            onDeleteDoc={(col, id) => deleteGeneric(col, id)}
+          />
+        );
+      }
+      case 'monthly_reports':
+        return (
+          <MonthlyReportsView
+            reports={data.monthlyReports}
+            activeRole={activeRole}
+            assignedRoles={profile?.roles}
+            actorName={actorName}
+            onSave={(rep) =>
+              saveGeneric('monthlyReports', rep.id, rep as unknown as Record<string, unknown>, 'SAVE_MONTHLY_REPORT')
+            }
+            onDelete={(id) => deleteGeneric('monthlyReports', id)}
+            onNavigate={setActiveModule}
+            onNotify={notify}
+          />
+        );
+      case 'communication':
+        return (
+          <CommunicationView
+            messages={scopedData.messages}
+            students={scopedData.students}
+            settings={data.settings}
+            actorName={actorName}
+            activeRole={activeRole}
+            accessToken={accessToken}
+            onSaveMessage={(msg) =>
+              saveGeneric('messages', msg.id, msg as unknown as Record<string, unknown>)
+            }
+            onDeleteMessage={(id) => deleteGeneric('messages', id)}
+            onReconnectGoogle={() => void handleSignIn()}
+            onNotify={notify}
+          />
+        );
+      case 'documents':
+        return (
+          <DocumentsDriveView
+            documents={data.documents}
+            settings={data.settings}
+            actorName={actorName}
+            accessToken={accessToken}
+            onSaveDoc={(docItem) =>
+              saveGeneric('documents', docItem.id, docItem as unknown as Record<string, unknown>, 'SAVE_DOCUMENT')
+            }
+            onDeleteDoc={(id) => deleteGeneric('documents', id)}
+            onReconnectGoogle={() => void handleSignIn()}
+            onNotify={notify}
+          />
+        );
+      case 'calendar':
+        return (
+          <CalendarView
+            events={data.calendarEvents}
+            academicYear={data.settings.activeAcademicYear}
+            accessToken={accessToken}
+            onSaveEvent={(ev) =>
+              saveGeneric('calendarEvents', ev.id, ev as unknown as Record<string, unknown>, 'SAVE_EVENT')
+            }
+            onDeleteEvent={(id) => deleteGeneric('calendarEvents', id)}
+            onReconnectGoogle={() => void handleSignIn()}
+            onNotify={notify}
+          />
+        );
+      case 'contacts':
+        return (
+          <ContactsView
+            teachers={data.teachers}
+            students={data.students}
+            accessToken={accessToken}
+            onReconnectGoogle={() => void handleSignIn()}
+            onNotify={notify}
+          />
+        );
+      case 'teacher_monitoring':
+        return (
+          <TeacherMonitoringView
+            teachers={data.teachers}
+            journals={data.journals}
+            grades={data.grades}
+            dailyReports={data.dailyReports}
+            tahfizRecords={data.tahfizRecords}
+            ummiRecords={data.ummiRecords}
+            diniyahRecords={data.diniyahRecords}
+            monthlyReports={data.monthlyReports}
+            documents={data.documents}
+            assignments={data.assignments}
+            evaluations={data.teacherEvaluations}
+            evaluatorName={actorName}
+            ownerId={ownerId}
+            onSendReminder={async (teacherName, pendingItems) => {
+              const id = `ntf_rem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+              await saveGeneric(
+                'notifications',
+                id,
+                {
+                  id,
+                  title: `Pengingat Administrasi: ${teacherName}`,
+                  body: `Belum diselesaikan: ${pendingItems.join('; ')}.`,
+                  category: 'Pengingat Guru',
+                  targetRole: 'guru_kelas',
+                  read: false,
+                  createdAt: new Date().toISOString(),
+                  ownerId,
+                },
+                'SEND_TEACHER_REMINDER',
+              );
+            }}
+            onSaveEvaluation={(ev: TeacherEvaluationRecord) =>
+              saveGeneric('teacherEvaluations', ev.id, ev as unknown as Record<string, unknown>, 'SAVE_TEACHER_EVAL')
+            }
+            onNotify={notify}
+          />
+        );
+      case 'reports':
+        return (
+          <ReportsView
+            students={scopedData.students}
+            classes={data.classes}
+            settings={data.settings}
+            grades={scopedData.grades}
+            diniyahRecords={scopedData.diniyahRecords}
+            tahfizRecords={scopedData.tahfizRecords}
+            ummiRecords={scopedData.ummiRecords}
+            attendanceRecords={scopedData.attendanceRecords}
+            dailyReports={scopedData.dailyReports}
+            reportApprovals={data.reportApprovals}
+            activeRole={activeRole}
+            assignedRoles={profile?.roles ?? [activeRole]}
+            onSaveApproval={(rec: ReportCardApprovalRecord) =>
+              saveGeneric('reportApprovals', rec.id, rec as unknown as Record<string, unknown>, 'UPDATE_REPORT_APPROVAL')
+            }
+            onSaveTemplate={(tpl: ReportCardTemplate) =>
+              saveGeneric(
+                'settings',
+                data.settings.id || `settings_${ownerId.slice(0, 12)}`,
+                { ...data.settings, reportTemplate: tpl } as unknown as Record<string, unknown>,
+                'UPDATE_REPORT_TEMPLATE',
+              )
+            }
+            onNotify={notify}
+          />
+        );
+      case 'student_affairs':
+        return (
+          <StudentAffairsView
+            students={data.students}
+            classes={data.classes}
+            dailyReports={data.dailyReports}
+            incidents={data.incidents}
+            actorName={actorName}
+            ownerId={ownerId}
+            onSaveIncident={(inc) =>
+              saveGeneric('incidents', inc.id, inc as unknown as Record<string, unknown>, 'SAVE_INCIDENT')
+            }
+            onDeleteIncident={(id) => deleteGeneric('incidents', id)}
+            onSaveDailyReport={(rep) =>
+              saveGeneric('dailyReports', rep.id, rep as unknown as Record<string, unknown>, 'SAVE_DAILY_REPORT')
+            }
+            onNotify={notify}
+          />
+        );
+      case 'backups':
+        return (
+          <BackupArchiveView
+            settings={data.settings}
+            backups={data.backups}
+            academicArchives={data.academicArchives}
+            accessToken={accessToken}
+            onConnectDrive={handleConnectDrive}
+            onAttachDriveBackup={handleAttachDriveBackup}
+            onCreateBackup={handleCreateBackup}
+            onTestBackup={handleTestBackup}
+            onRestoreBackup={handleRestoreBackup}
+            onSaveBackupSchedule={handleSaveBackupSchedule}
+            onCreateAcademicArchive={handleCreateAcademicArchive}
+            onNotify={notify}
+          />
+        );
+      case 'notifications':
+        return (
+          <NotificationsView
+            notifications={data.notifications}
+            onMarkRead={(item: NotificationItem) =>
+              saveGeneric('notifications', item.id, { ...item, read: true } as unknown as Record<string, unknown>)
+            }
+            onDelete={(id) => deleteGeneric('notifications', id)}
+            onNotify={notify}
+          />
+        );
+      case 'school_identity':
+      case 'settings':
+      case 'audit_logs':
+        return (
+          <SettingsView
+            key={activeModule}
+            mode={activeModule}
+            settings={data.settings}
+            auditLogs={data.auditLogs}
+            managedUsers={data.managedUsers}
+            students={data.students}
+            subjects={data.subjects}
+            currentUserId={profile?.uid ?? ''}
+            ownerId={ownerId}
+            accessToken={accessToken}
+            onSaveSettings={(next: SchoolSettings) =>
+              saveGeneric(
+                'settings',
+                next.id || `settings_${ownerId.slice(0, 12)}`,
+                next as unknown as Record<string, unknown>,
+                'UPDATE_SETTINGS',
+              )
+            }
+            onSaveManagedUser={(user: ManagedUser) =>
+              saveGeneric(
+                'managedUsers',
+                user.id,
+                user as unknown as Record<string, unknown>,
+                'UPSERT_USER',
+              )
+            }
+            onDeleteManagedUser={(id: string) => deleteGeneric('managedUsers', id)}
+            onReconnectGoogle={() => void handleSignIn()}
+            onNotify={notify}
+            isDemoMode={demoMode}
+            onResetDemo={() => void handleSeedDemo()}
+            onClearAllData={handleClearAllData}
+          />
+        );
+    }
+  };
+
+  // Bottom nav shortcut items for mobile (strictly scoped to activeRole)
+  const mobileBottomItems: ModuleKey[] = (
+    activeRole === 'guru_piket'
+      ? ['attendance']
+      : activeRole === 'orang_tua'
+        ? ['parent_portal', 'tahfiz', 'reports', 'communication']
+        : activeRole === 'guru_diniyah'
+          ? ['dashboard', 'diniyah', 'monthly_reports', 'communication']
+          : activeRole === 'guru_tahfiz'
+            ? ['dashboard', 'tahfiz', 'monthly_reports', 'communication']
+            : activeRole === 'guru_ummi'
+              ? ['dashboard', 'ummi', 'monthly_reports', 'communication']
+              : activeRole === 'koordinator_kesiswaan'
+                ? ['dashboard', 'student_affairs', 'monthly_reports', 'communication']
+                : ['dashboard', 'attendance', 'tahfiz', 'reports']
+  ).filter((m) => allowedModules.includes(m as ModuleKey)) as ModuleKey[];
+
+  const breadcrumbs = findBreadcrumbForModule(activeModule);
+
+  return (
+    <div className="flex min-h-screen bg-[#F5F7FA] text-[#263238]">
+      {/* Desktop Sticky Left Sidebar */}
+      <aside className="no-print hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col border-r border-[#CFD8DC] bg-white sticky top-0 h-screen">
+        {/* Sidebar Brand Header */}
+        <div className="flex h-16 items-center gap-2.5 border-b border-[#ECEFF1] px-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveModule(getDefaultModuleForRole(activeRole))}
+            className="flex items-center gap-2.5 text-left min-w-0"
+          >
+            <img
+              src={effectiveSchoolLogo}
+              alt={`Logo ${data.settings.schoolName}`}
+              referrerPolicy="no-referrer"
+              className="h-9 w-9 rounded-lg object-cover border border-[#CFD8DC] shrink-0"
+            />
+            <div className="leading-tight min-w-0">
+              <p className="text-xs font-bold tracking-tight text-[#263238] truncate">AL IKHLASH</p>
+              <p className="text-[10px] text-[#78909C] truncate">Academic System</p>
+            </div>
+          </button>
+        </div>
+
+        {/* Scrollable Sidebar Links */}
+        <DesktopSidebarNav
+          allowedModules={allowedModules}
+          activeModule={activeModule}
+          unreadNotifications={unreadNotifications}
+          onSelect={setActiveModule}
+        />
+
+        {/* Sidebar Footer: Active Account Info */}
+        <div className="border-t border-[#ECEFF1] bg-[#F5F7FA]/70 px-4 py-3 shrink-0">
+          <p className="text-xs font-semibold text-[#263238] truncate">{actorName}</p>
+          <p className="text-[11px] text-[#546E7A] truncate">{ROLE_LABELS[activeRole]}</p>
+          {profile?.scheduleNote && (
+            <p className="mt-0.5 text-[10px] text-[#78909C] truncate">{profile.scheduleNote}</p>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile Slide-Over Accordion Drawer */}
+      {mobileMenuOpen && (
+        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-[#263238]/50"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <div className="flex h-16 items-center justify-between border-b border-[#ECEFF1] px-4">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={effectiveSchoolLogo}
+                  alt={`Logo ${data.settings.schoolName}`}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 rounded-lg object-cover border border-[#CFD8DC]"
+                />
+                <span className="text-xs font-bold text-[#263238]">AL IKHLASH</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Tutup menu"
+                className="rounded-lg p-1.5 text-[#546E7A] hover:bg-[#ECEFF1]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <MobileAccordionNav
+              allowedModules={allowedModules}
+              activeModule={activeModule}
+              unreadNotifications={unreadNotifications}
+              onSelect={(key) => {
+                setActiveModule(key);
+                setMobileMenuOpen(false);
+              }}
+            />
+          </aside>
+        </div>
+      )}
+
+      {/* Right Workspace Column: Compact Top Bar + Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="no-print sticky top-0 z-30 border-b border-[#CFD8DC] bg-white">
+          <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
+            {/* Left: Mobile Trigger / Brand OR Desktop Breadcrumb */}
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="rounded-lg p-2 text-[#37474F] hover:bg-[#ECEFF1] lg:hidden"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModule(getDefaultModuleForRole(activeRole))}
+                className="flex items-center gap-2 text-left lg:hidden"
+              >
+                <img
+                  src={effectiveSchoolLogo}
+                  alt={`Logo ${data.settings.schoolName}`}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 rounded-lg object-cover border border-[#CFD8DC] shrink-0"
+                />
+                <span className="hidden sm:inline text-xs font-bold tracking-tight text-[#263238]">
+                  AL IKHLASH
+                </span>
+              </button>
+
+              <div className="hidden lg:flex flex-col min-w-0">
+                <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs min-w-0 truncate">
+                  {breadcrumbs.map((crumb, idx) => (
+                    <React.Fragment key={`${crumb}-${idx}`}>
+                      {idx > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#90A4AE]" />}
+                      <span
+                        className={
+                          idx === breadcrumbs.length - 1
+                            ? 'font-semibold text-[#263238] truncate'
+                            : 'text-[#78909C] whitespace-nowrap'
+                        }
+                      >
+                        {crumb}
+                      </span>
+                    </React.Fragment>
+                  ))}
+                </nav>
+                <p className="text-[11px] text-[#78909C] truncate">
+                  {data.settings.schoolName} · TA {data.settings.activeAcademicYear}{' '}
+                  {data.settings.activeSemester}
+                  {demoMode && data.settings.demoModeEnabled !== false ? ' · Mode Demo Lokal' : ''}
+                </p>
+              </div>
+            </div>
+
+            {/* Right: Role Switcher, Install, Notifications, Logout */}
+            <div className="flex items-center gap-2 shrink-0">
+              {profile && profile.roles.length > 1 && (
+                <select
+                  aria-label="Ganti peran aktif"
+                  value={activeRole}
+                  onChange={(e) => void handleRoleSwitch(e.target.value as UserRole)}
+                  className="max-w-[140px] sm:max-w-[180px] rounded-lg border border-[#CFD8DC] bg-[#F5F7FA] px-2.5 py-1.5 text-xs font-medium text-[#37474F]"
+                >
+                  {profile.roles.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="hidden xl:block">
+                <PWAInstallButton />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveModule('notifications')}
+                aria-label="Lihat notifikasi"
+                className="relative rounded-lg border border-[#CFD8DC] p-2 text-[#37474F] hover:bg-[#ECEFF1]"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#EF5350] px-1 text-[9px] font-bold text-white">
+                    {unreadNotifications}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title="Keluar dari aplikasi"
+                aria-label="Keluar dari aplikasi"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFD8DC] px-2.5 py-2 text-xs font-medium text-[#37474F] hover:bg-[#ECEFF1]"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">Keluar</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 pb-20 lg:pb-8 max-w-[1440px] w-full mx-auto">
+          {renderView()}
+        </main>
+
+        {/* Mobile Bottom Navigation */}
+        <nav className="no-print fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#CFD8DC] bg-white py-1.5 lg:hidden">
+          {mobileBottomItems.map((key) => {
+            const meta = NAV_META[key];
+            const Icon = meta.icon;
+            const active = activeModule === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveModule(key)}
+                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-medium ${
+                  active ? 'text-[#546E7A]' : 'text-[#78909C]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="max-w-[68px] truncate">{meta.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-medium text-[#78909C]"
+          >
+            <Menu className="h-4 w-4" />
+            <span>Menu</span>
+          </button>
+        </nav>
+      </div>
+
+      {/* Feedback Toast */}
+      {toast && (
+        <div
+          role="status"
+          className={`no-print fixed bottom-16 right-4 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-lg lg:bottom-5 ${
+            toast.type === 'success'
+              ? 'border-[#66BB6A] bg-white text-[#1B5E20]'
+              : toast.type === 'error'
+                ? 'border-[#EF5350] bg-white text-[#B71C1C]'
+                : 'border-[#CFD8DC] bg-white text-[#263238]'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#EF5350]" />
+          ) : toast.type === 'info' ? (
+            <Info className="h-4 w-4 shrink-0 text-[#546E7A]" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#66BB6A]" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Mandatory First-Login Password Change Modal (Guru & Siswa) */}
+      {profile?.mustChangePassword && (
+        <ForcePasswordChangeModal
+          displayName={profile.displayName}
+          username={activeManagedUser?.username || profile.email.split('@')[0] || 'pengguna'}
+          currentPassword={activeManagedUser?.password}
+          onLogout={() => void handleSignOut()}
+          onSubmitNewPassword={async (newPassword) => {
+            const nowIso = new Date().toISOString();
+            if (activeManagedUser) {
+              const updatedUser: ManagedUser = {
+                ...activeManagedUser,
+                password: newPassword,
+                mustChangePassword: false,
+                updatedAt: nowIso,
+              };
+              await saveGeneric(
+                'managedUsers',
+                updatedUser.id,
+                updatedUser as unknown as Record<string, unknown>,
+                'CHANGE_PASSWORD_FIRST_LOGIN',
+              );
+            }
+            const nextProfile: UserProfile = {
+              ...profile,
+              mustChangePassword: false,
+              updatedAt: nowIso,
+            };
+            setProfile(nextProfile);
+            saveDemoSession(nextProfile);
+            notify('Password baru berhasil disimpan. Selamat menggunakan aplikasi!', 'success');
+          }}
+        />
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+}
+
+export default App;

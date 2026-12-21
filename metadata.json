@@ -1,0 +1,10 @@
+{
+  "name": "AL IKHLASH ACADEMIC SYSTEM",
+  "description": "Integrated Academic & School Management System untuk SD Islam Tahfizhul Qur'an Al Ikhlash — kelola akademik, tahfiz, metode Ummi, diniyah, absensi QR, komunikasi, Google Workspace, dan analisis dokumen.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
