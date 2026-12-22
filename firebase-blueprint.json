@@ -139,6 +139,7 @@
     "/lessonSchedules/{scheduleId}": { "schema": "LessonScheduleItem", "description": "Jadwal pelajaran per kelas." },
     "/lessonAttendance/{attId}": { "schema": "ProgramSessionAttendance", "description": "Presensi sesi pelajaran/halaqah." },
     "/programGroups/{groupId}": { "schema": "ProgramGroup", "description": "Kelompok halaqah Tahfiz & Metode Ummi." },
-    "/dutySchedules/{dutyId}": { "schema": "DutyScheduleItem", "description": "Jadwal piket guru harian." }
+    "/dutySchedules/{dutyId}": { "schema": "DutyScheduleItem", "description": "Jadwal piket guru harian." },
+    "/schoolMembers/{uid}": { "schema": "SchoolMemberDoc", "description": "Tautan Firebase Auth UID guru/siswa ke ruang data sekolah tanpa login Google." }
   }
 }

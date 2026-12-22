@@ -272,7 +272,7 @@ export const SignedOutScreen: React.FC<SignedOutScreenProps> = ({
             </button>
           </form>
 
-          {/* Cloud Firebase Sync Card for cross-browser accounts */}
+          {/* Subtle Cloud Firebase Sync Card (Administrator initial setup only) */}
           {onConnectCloud && (
             <div className="mt-4 rounded-lg border border-[#CFD8DC] bg-white p-3 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -283,7 +283,7 @@ export const SignedOutScreen: React.FC<SignedOutScreenProps> = ({
                     <CloudOff className="h-3.5 w-3.5 text-[#78909C]" />
                   )}
                   <span>
-                    {cloudConnected ? 'Cloud Firebase Terhubung' : 'Sinkronisasi Lintas Browser'}
+                    {cloudConnected ? 'Cloud Firebase Terhubung' : 'Khusus Administrator (Cloud)'}
                   </span>
                 </div>
                 {cloudConnected && cloudEmail && (
@@ -294,8 +294,8 @@ export const SignedOutScreen: React.FC<SignedOutScreenProps> = ({
               </div>
               <p className="text-[11px] text-[#546E7A] leading-relaxed">
                 {cloudConnected
-                  ? 'Data akun & sekolah disinkronkan langsung dengan Firebase Firestore.'
-                  : 'Jika Anda membuka dari browser/perangkat baru, hubungkan Google untuk memuat akun & data terbaru dari Firebase.'}
+                  ? 'Sesi cloud aktif. Guru, koordinator & siswa tetap dapat langsung masuk dengan username & password di atas.'
+                  : 'Guru, koordinator, dan siswa dapat langsung masuk dengan username & password di atas tanpa menghubungkan Google. Tombol di bawah khusus Administrator untuk sinkronisasi awal & backup Drive.'}
               </p>
               <button
                 type="button"

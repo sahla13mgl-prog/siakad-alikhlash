@@ -37,6 +37,7 @@ import type {
   ProgramSessionAttendance,
   PromotionBatchRecord,
   ReportCardApprovalRecord,
+  SchoolMemberDoc,
   SchoolMessage,
   SchoolSettings,
   Student,
@@ -99,6 +100,38 @@ export async function updateUserActiveRole(uid: string, activeRole: UserProfile[
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function loadSchoolMember(uid: string): Promise<SchoolMemberDoc | null> {
+  const safeId = safeDocId(uid);
+  const path = `schoolMembers/${safeId}`;
+  try {
+    const snap = await getDoc(doc(db, 'schoolMembers', safeId));
+    return snap.exists() ? (snap.data() as SchoolMemberDoc) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveSchoolMember(member: SchoolMemberDoc): Promise<void> {
+  const safeId = safeDocId(member.uid);
+  const path = `schoolMembers/${safeId}`;
+  try {
+    await setDoc(doc(db, 'schoolMembers', safeId), stripUndefinedDeep(member));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadManagedUserById(docId: string): Promise<ManagedUser | null> {
+  const safeId = safeDocId(docId);
+  const path = `managedUsers/${safeId}`;
+  try {
+    const snap = await getDoc(doc(db, 'managedUsers', safeId));
+    return snap.exists() ? ({ ...(snap.data() as ManagedUser), id: snap.id }) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
@@ -291,7 +324,11 @@ function safeDocId(rawId: string): string {
   return String(rawId || 'doc').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || 'doc';
 }
 
-export async function loadAllSchoolData(ownerId: string): Promise<SchoolSnapshot> {
+export async function loadAllSchoolData(
+  ownerId: string,
+  opts?: { isAdminOrOwner?: boolean; selfManagedUserId?: string },
+): Promise<SchoolSnapshot> {
+  const isAdminOrOwner = opts?.isAdminOrOwner !== false;
   const [
     settingsList,
     students,
@@ -349,12 +386,18 @@ export async function loadAllSchoolData(ownerId: string): Promise<SchoolSnapshot
     listOwnedCollection<LearningDocument>('documents', ownerId, 250),
     listOwnedCollection<CalendarEventItem>('calendarEvents', ownerId, 250),
     listOwnedCollection<AuditLogItem>('auditLogs', ownerId, 150),
-    listOwnedCollection<ManagedUser>('managedUsers', ownerId, 500),
+    isAdminOrOwner
+      ? listOwnedCollection<ManagedUser>('managedUsers', ownerId, 500)
+      : opts?.selfManagedUserId
+        ? loadManagedUserById(opts.selfManagedUserId).then((u) => (u ? [u] : []))
+        : Promise.resolve([] as ManagedUser[]),
     listOwnedCollection<EnrollmentHistoryRecord>('enrollmentHistory', ownerId, 400),
     listOwnedCollection<PromotionBatchRecord>('promotionBatches', ownerId, 100),
     listOwnedCollection<ReportCardApprovalRecord>('reportApprovals', ownerId, 300),
     listOwnedCollection<TeacherEvaluationRecord>('teacherEvaluations', ownerId, 200),
-    listOwnedCollection<DatabaseBackupRecord>('backups', ownerId, 25),
+    isAdminOrOwner
+      ? listOwnedCollection<DatabaseBackupRecord>('backups', ownerId, 25)
+      : Promise.resolve([] as DatabaseBackupRecord[]),
     listOwnedCollection<AcademicArchiveRecord>('academicArchives', ownerId, 50),
     listOwnedCollection<LessonScheduleItem>('lessonSchedules', ownerId, 400),
     listOwnedCollection<ProgramSessionAttendance>('lessonAttendance', ownerId, 500),

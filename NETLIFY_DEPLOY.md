@@ -43,8 +43,9 @@ Agar pop-up login Google dan **Backup Database ke Google Drive** berjalan di dom
 
 ### A. Firebase Authentication
 1. Buka [console.firebase.google.com](https://console.firebase.google.com) → pilih project Firebase aplikasi.
-2. Masuk ke **Authentication → Settings → Authorized domains**.
-3. Klik **Add domain** → masukkan domain Netlify Anda **tanpa** `https://` (contoh: `al-ikhlash-school.netlify.app`).
+2. Masuk ke **Authentication → Sign-in method** → aktifkan **Email/Password** (agar guru, koordinator & siswa bisa login dari browser mana pun dengan username/password tanpa login Google).
+3. Masuk ke **Authentication → Settings → Authorized domains**.
+4. Klik **Add domain** → masukkan domain Netlify Anda **tanpa** `https://` (contoh: `al-ikhlash-school.netlify.app`).
 
 ### B. Google Cloud OAuth & Drive API
 1. Buka [console.cloud.google.com](https://console.cloud.google.com) → pilih project yang sama.

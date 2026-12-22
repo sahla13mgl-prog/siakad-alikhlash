@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { authenticateDemoUser } from './demoAuth';
+import { authenticateDemoUser, buildManagedAuthEmail } from './demoAuth';
 import { clearReportsOnlyData, REPORT_ONLY_COLLECTIONS, stripUndefinedDeep } from './schoolUtils';
 import type { ManagedUser } from '../types';
 
@@ -177,4 +177,41 @@ test('stripUndefinedDeep removes undefined keys recursively while preserving nul
   assert.equal(cleaned.active, true);
   assert.equal(cleaned.count, 0);
   assert.deepEqual(cleaned.nested, { keep: 'ok', list: [1, { a: 'x' }] });
+});
+
+test('buildManagedAuthEmail generates deterministic emails for usernames and preserves real emails', () => {
+  assert.equal(buildManagedAuthEmail('Fauzi'), 'fauzi@akun.sditalikhlash.sch.id');
+  assert.equal(buildManagedAuthEmail(' 0154829101 '), '0154829101@akun.sditalikhlash.sch.id');
+  assert.equal(
+    buildManagedAuthEmail('ust.fauzi@sditalikhlash.sch.id'),
+    'ust.fauzi@sditalikhlash.sch.id',
+  );
+  assert.equal(buildManagedAuthEmail('   '), '');
+});
+
+test('authenticateDemoUser skips plaintext password check only when skipPasswordCheck is explicitly true', () => {
+  const teacherUser: ManagedUser[] = [
+    {
+      id: 'usr_tch_1',
+      username: 'fauzi',
+      password: '',
+      displayName: 'Ustadz Ahmad Fauzi',
+      email: 'fauzi@sditalikhlash.sch.id',
+      category: 'guru',
+      teacherAccesses: ['guru_umum'],
+      active: true,
+      ownerId: 'school_uid',
+    },
+  ];
+  const denied = authenticateDemoUser('fauzi', 'wrong', 'guru_kelas', teacherUser, {
+    demoEnabled: false,
+  });
+  assert.equal(denied.ok, false);
+
+  const allowed = authenticateDemoUser('fauzi', 'server-verified-pw', 'guru_kelas', teacherUser, {
+    demoEnabled: false,
+    skipPasswordCheck: true,
+  });
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.profile?.activeRole, 'guru_kelas');
 });

@@ -3,6 +3,9 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updatePassword,
   onAuthStateChanged,
   signOut,
   type User,
@@ -139,6 +142,131 @@ export const signOutApp = async () => {
   await signOut(auth);
   cachedAccessToken = null;
 };
+
+let secondaryAuthInstance: ReturnType<typeof getAuth> | null = null;
+
+function getSecondaryAuth() {
+  if (secondaryAuthInstance) return secondaryAuthInstance;
+  const secondaryName = 'al_ikhlash_account_provisioner';
+  const existing = getApps().find((a) => a.name === secondaryName);
+  const secondaryApp = existing || initializeApp(resolvedFirebaseConfig, secondaryName);
+  secondaryAuthInstance = getAuth(secondaryApp);
+  return secondaryAuthInstance;
+}
+
+export function mapFirebaseAuthError(error: unknown): { code: string; message: string } {
+  const rawCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const code = rawCode.toLowerCase();
+  if (code.includes('operation-not-allowed')) {
+    return {
+      code: 'operation-not-allowed',
+      message:
+        'Login username/password lintas browser belum aktif di Firebase Console. Admin perlu mengaktifkan Authentication → Sign-in method → Email/Password.',
+    };
+  }
+  if (code.includes('invalid-credential') || code.includes('wrong-password')) {
+    return {
+      code: 'invalid-credential',
+      message: 'Username atau password tidak sesuai. Periksa kembali penulisan Anda.',
+    };
+  }
+  if (code.includes('user-not-found')) {
+    return {
+      code: 'user-not-found',
+      message:
+        'Akun ini belum diaktifkan untuk login lintas browser. Minta Administrator menekan "Aktifkan Login Lintas Browser" di Pengaturan → Manajemen Pengguna.',
+    };
+  }
+  if (code.includes('weak-password')) {
+    return {
+      code: 'weak-password',
+      message: 'Password minimal 6 karakter untuk keamanan akun lintas browser.',
+    };
+  }
+  if (code.includes('too-many-requests')) {
+    return {
+      code: 'too-many-requests',
+      message: 'Terlalu banyak percobaan login. Silakan tunggu beberapa menit lalu coba lagi.',
+    };
+  }
+  if (code.includes('requires-recent-login')) {
+    return {
+      code: 'requires-recent-login',
+      message: 'Sesi sudah terlalu lama. Silakan keluar lalu masuk kembali sebelum mengganti password.',
+    };
+  }
+  if (code.includes('email-already-in-use')) {
+    return {
+      code: 'email-already-in-use',
+      message: 'Akun sudah terdaftar di sistem autentikasi.',
+    };
+  }
+  if (code.includes('network-request-failed')) {
+    return {
+      code: 'network-request-failed',
+      message: 'Koneksi jaringan bermasalah. Pastikan internet aktif lalu coba kembali.',
+    };
+  }
+  return {
+    code: code || 'unknown',
+    message: error instanceof Error ? error.message : 'Gagal melakukan autentikasi Firebase.',
+  };
+}
+
+export async function signInWithManagedCredentials(
+  authEmail: string,
+  password: string,
+): Promise<User> {
+  isSigningIn = true;
+  try {
+    const result = await signInWithEmailAndPassword(auth, authEmail, password);
+    return result.user;
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+/**
+ * Provisions or verifies a Firebase Email/Password auth account on a secondary app
+ * instance so the Administrator's primary Google session is never disrupted.
+ */
+export async function provisionManagedAuthAccount(
+  authEmail: string,
+  password: string,
+): Promise<{ uid: string; status: 'created' | 'linked' }> {
+  const secAuth = getSecondaryAuth();
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, authEmail, password);
+    const uid = cred.user.uid;
+    await signOut(secAuth);
+    return { uid, status: 'created' };
+  } catch (err) {
+    const info = mapFirebaseAuthError(err);
+    if (info.code === 'email-already-in-use') {
+      try {
+        const existing = await signInWithEmailAndPassword(secAuth, authEmail, password);
+        const uid = existing.user.uid;
+        await signOut(secAuth);
+        return { uid, status: 'linked' };
+      } catch (signInErr) {
+        await signOut(secAuth).catch(() => {});
+        throw signInErr;
+      }
+    }
+    await signOut(secAuth).catch(() => {});
+    throw err;
+  }
+}
+
+export async function updateCurrentAuthPassword(newPassword: string): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Tidak ada sesi autentikasi aktif.');
+  }
+  await updatePassword(auth.currentUser, newPassword);
+}
 
 export async function testFirestoreConnection(): Promise<boolean> {
   try {

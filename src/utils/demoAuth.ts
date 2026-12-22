@@ -204,6 +204,21 @@ export function findDemoAccountByRole(role: UserRole): DemoAccount {
   );
 }
 
+/**
+ * Builds a deterministic synthetic email used solely for Firebase Email/Password
+ * authentication so teachers and students can sign in with their username/NISN
+ * from any browser without connecting a Google account.
+ */
+export function buildManagedAuthEmail(usernameInput: string): string {
+  const clean = usernameInput.trim().toLowerCase().replace(/\s+/g, '');
+  if (!clean) return '';
+  if (clean.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return clean;
+  }
+  const safeLocal = clean.replace(/[^a-z0-9._-]/g, '') || 'user';
+  return `${safeLocal}@akun.sditalikhlash.sch.id`;
+}
+
 export function authenticateDemoUser(
   usernameInput: string,
   passwordInput: string,
@@ -211,11 +226,13 @@ export function authenticateDemoUser(
   managedUsers?: ManagedUser[],
   options?: {
     demoEnabled?: boolean;
+    skipPasswordCheck?: boolean;
     dutySchedules?: DutyScheduleItem[];
     teacherAssignments?: TeacherAssignment[];
   },
 ): DemoAuthResult {
   const demoEnabled = options?.demoEnabled !== false;
+  const skipPasswordCheck = Boolean(options?.skipPasswordCheck);
   const dutySchedules = options?.dutySchedules ?? [];
   const teacherAssignments = options?.teacherAssignments ?? [];
   const username = usernameInput.trim().toLowerCase();
@@ -224,7 +241,7 @@ export function authenticateDemoUser(
   if (!username) {
     return { ok: false, error: 'Username wajib diisi.' };
   }
-  if (!password) {
+  if (!password && !skipPasswordCheck) {
     return { ok: false, error: 'Password wajib diisi.' };
   }
 
@@ -238,7 +255,7 @@ export function authenticateDemoUser(
           error: 'Akun ini sedang dinonaktifkan oleh Administrator.',
         };
       }
-      if (managed.password !== password) {
+      if (!skipPasswordCheck && managed.password !== password) {
         return {
           ok: false,
           error: 'Password tidak sesuai. Periksa kembali password akun Anda.',

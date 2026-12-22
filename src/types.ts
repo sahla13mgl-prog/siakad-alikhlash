@@ -88,8 +88,20 @@ export interface ManagedUser {
   scheduleNote?: string;
   active: boolean;
   mustChangePassword?: boolean;
+  firebaseAuthUid?: string;
+  authEmail?: string;
   ownerId: string;
   updatedAt?: string;
+}
+
+export interface SchoolMemberDoc {
+  uid: string;
+  managedUserId: string;
+  schoolOwnerId: string;
+  username: string;
+  category: UserCategory;
+  active: boolean;
+  updatedAt: string;
 }
 
 export interface UserProfile {
@@ -107,6 +119,9 @@ export interface UserProfile {
   scheduleNote?: string;
   active?: boolean;
   mustChangePassword?: boolean;
+  schoolOwnerId?: string;
+  managedUserId?: string;
+  authProvider?: 'google' | 'password' | 'local';
   demoMode?: boolean;
   updatedAt?: string;
 }

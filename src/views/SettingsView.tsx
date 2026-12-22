@@ -35,6 +35,7 @@ interface SettingsViewProps {
   onConnectCloud?: () => Promise<void>;
   onPullFromCloud?: () => Promise<void>;
   onPushLocalToCloud?: () => Promise<void>;
+  onSyncAuthAccounts?: () => Promise<void>;
   onSaveSettings: (next: SchoolSettings) => Promise<void>;
   onSaveManagedUser: (user: ManagedUser) => Promise<void>;
   onDeleteManagedUser: (id: string) => Promise<void>;
@@ -61,6 +62,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onConnectCloud,
   onPullFromCloud,
   onPushLocalToCloud,
+  onSyncAuthAccounts,
   onSaveSettings,
   onSaveManagedUser,
   onDeleteManagedUser,
@@ -247,10 +249,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Kirim Data Lokal ke Cloud
                     </button>
                   )}
+                  {onSyncAuthAccounts && (
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={() => void onSyncAuthAccounts()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#2E7D32]/40 bg-[#E8F5E9] px-3 py-2 text-xs font-semibold text-[#1B5E20] hover:bg-[#C8E6C9] whitespace-nowrap disabled:opacity-60"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Aktifkan Login Lintas Browser
+                    </button>
+                  )}
                 </>
               )}
             </div>
           </div>
+          {cloudConnected && (
+            <p className="text-[11px] text-[#546E7A] border-t border-[#ECEFF1] pt-2.5">
+              Login Guru/Koordinator/Siswa tanpa Google:{' '}
+              <strong className="text-[#263238]">
+                {managedUsers.filter((u) => Boolean(u.firebaseAuthUid)).length} /{' '}
+                {managedUsers.filter((u) => u.category !== 'admin').length}
+              </strong>{' '}
+              akun sudah aktif di Firebase Auth. Klik <strong>Aktifkan Login Lintas Browser</strong>{' '}
+              setelah menambah/mengimpor akun lama (pastikan <em>Email/Password</em> sudah aktif di Firebase Console).
+            </p>
+          )}
         </div>
 
         <UserManagementPanel
