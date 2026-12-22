@@ -67,7 +67,6 @@ import {
   getTeacherDutyDays,
   getTeacherProgramGroups,
   isTeacherOnDutyToday,
-  normalizeTeacherName,
   resolveEffectiveGradeWeights,
 } from './utils/academic';
 import {
@@ -77,8 +76,7 @@ import {
   REPORT_ONLY_COLLECTIONS,
   syncAssignmentFromClassHomeroom,
   syncClassesFromHomeroomAssignment,
-  syncCoordinatorAssignmentsToManagedUsers,
-  syncDutySchedulesToManagedUsers,
+  syncTeacherAssignmentsToManagedUsers,
 } from './utils/schoolUtils';
 import {
   applyPromotionBatch,
@@ -319,7 +317,7 @@ export function App() {
             ? cloudSnap.managedUsers
             : [{ ...localAdmin, ownerId: targetOwnerId }, ...cloudSnap.managedUsers];
 
-        const hydrated: SchoolSnapshot = {
+        const baseHydrated: SchoolSnapshot = {
           ...cloudSnap,
           settings: {
             ...cloudSnap.settings,
@@ -328,10 +326,32 @@ export function App() {
           },
           managedUsers: mergedUsers,
         };
+        const userSync = isAdminOrOwner
+          ? syncTeacherAssignmentsToManagedUsers(
+              baseHydrated.teacherAssignments,
+              baseHydrated.teachers,
+              baseHydrated.managedUsers,
+              baseHydrated.dutySchedules,
+            )
+          : { users: baseHydrated.managedUsers, changedCount: 0, changedUsers: [] };
+        const hydrated: SchoolSnapshot = {
+          ...baseHydrated,
+          managedUsers: userSync.users,
+        };
         dataRef.current = hydrated;
         saveDemoSnapshot(hydrated);
         setData(hydrated);
         setLastCloudSyncAt(new Date().toISOString());
+        if (isAdminOrOwner && userSync.changedUsers.length > 0) {
+          for (const u of userSync.changedUsers) {
+            void saveOwnedDoc(
+              'managedUsers',
+              u.id,
+              u as unknown as Record<string, unknown>,
+              targetOwnerId,
+            ).catch(() => {});
+          }
+        }
         return hydrated;
       } catch (err) {
         console.error('Gagal sinkronisasi dari Cloud Firebase:', err);
@@ -1907,44 +1927,15 @@ export function App() {
                 }
               }
 
-              // Sync matching teacher account non-coordinator teaching accesses & subjects
-              const tNorm = normalizeTeacherName(assignment.teacherName);
-              const matchedTeachingUsers = prev.managedUsers.map((u) => {
-                if (u.category !== 'guru') return u;
-                const uNorm = normalizeTeacherName(u.displayName);
-                if (!uNorm || !tNorm) return u;
-                const matched =
-                  (assignment.teacherId && u.id === `usr_tch_${assignment.teacherId}`) ||
-                  uNorm === tNorm ||
-                  uNorm.includes(tNorm.split(' ')[0]) ||
-                  tNorm.includes(uNorm.split(' ')[0]);
-                if (!matched || !assignment.selectedRoles?.length) return u;
-                const keepDuty = (u.teacherAccesses ?? []).includes('guru_piket')
-                  ? ['guru_piket' as const]
-                  : [];
-                const mergedAccesses = Array.from(new Set([...assignment.selectedRoles, ...keepDuty]));
-                const mergedSubjects = Array.from(
-                  new Set([
-                    ...(assignment.assignedSubjects ?? []),
-                    ...(assignment.diniyahSubjects ?? []),
-                  ]),
-                );
-                return {
-                  ...u,
-                  teacherAccesses: mergedAccesses,
-                  teacherAccess: mergedAccesses[0],
-                  assignedSubjects: mergedSubjects.length > 0 ? mergedSubjects : u.assignedSubjects,
-                  updatedAt: nowIso,
-                };
-              });
-
-              // Strictly sync coordinator access & coordinatorRoles from teacherAssignments
-              const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+              // Synchronize ALL teacher roles, mapel subjects, coordinator roles, and piket status
+              // directly from teacherAssignments + dutySchedules (unassigned teachers default to guru_umum).
+              const userSync = syncTeacherAssignmentsToManagedUsers(
                 nextAssignments,
                 prev.teachers,
-                matchedTeachingUsers,
+                prev.managedUsers,
+                prev.dutySchedules,
               );
-              const nextUsers = coordSync.users;
+              const nextUsers = userSync.users;
 
               commitSnapshot({
                 ...prev,
@@ -1955,7 +1946,11 @@ export function App() {
                   prev,
                   'UPSERT_TEACHER_ASSIGNMENT',
                   'teacherAssignments',
-                  `${assignment.teacherName}: ${assignment.targetName}`,
+                  `${assignment.teacherName}: ${assignment.targetName}${
+                    userSync.changedCount > 0
+                      ? ` (sinkron ${userSync.changedCount} akun guru)`
+                      : ''
+                  }`,
                 ),
               });
               if (!demoMode) {
@@ -1991,18 +1986,13 @@ export function App() {
                     }
                   }
                 }
-                if (coordSync.changedCount > 0) {
-                  for (const u of nextUsers) {
-                    const prevU = prev.managedUsers.find((pu) => pu.id === u.id);
-                    if (prevU && JSON.stringify(prevU) !== JSON.stringify(u)) {
-                      await saveOwnedDoc(
-                        'managedUsers',
-                        u.id,
-                        u as unknown as Record<string, unknown>,
-                        ownerId,
-                      );
-                    }
-                  }
+                for (const u of userSync.changedUsers) {
+                  await saveOwnedDoc(
+                    'managedUsers',
+                    u.id,
+                    u as unknown as Record<string, unknown>,
+                    ownerId,
+                  );
                 }
               }
             }}
@@ -2027,15 +2017,16 @@ export function App() {
                   ownerId,
                 });
                 if (asgSync.changed) {
-                  const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                  const userSync = syncTeacherAssignmentsToManagedUsers(
                     asgSync.assignments,
                     cur.teachers,
                     cur.managedUsers,
+                    cur.dutySchedules,
                   );
                   commitSnapshot({
                     ...cur,
                     teacherAssignments: asgSync.assignments,
-                    managedUsers: coordSync.users,
+                    managedUsers: userSync.users,
                     auditLogs: appendLocalAudit(
                       cur,
                       'SYNC_CLASS_HOMEROOM',
@@ -2057,15 +2048,24 @@ export function App() {
                     for (const delId of asgSync.deletedIds) {
                       await deleteOwnedDoc('teacherAssignments', delId);
                     }
+                    for (const u of userSync.changedUsers) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
                   }
                 }
               }
               if (col === 'dutySchedules') {
                 const cur = dataRef.current;
-                const synced = syncDutySchedulesToManagedUsers(
-                  cur.dutySchedules,
+                const synced = syncTeacherAssignmentsToManagedUsers(
+                  cur.teacherAssignments,
                   cur.teachers,
                   cur.managedUsers,
+                  cur.dutySchedules,
                 );
                 if (synced.changedCount > 0) {
                   commitSnapshot({
@@ -2078,15 +2078,26 @@ export function App() {
                       `Sinkronisasi jadwal piket ke ${synced.changedCount} akun guru.`,
                     ),
                   });
+                  if (!demoMode) {
+                    for (const u of synced.changedUsers) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                  }
                 }
               }
               if (isNewTeacher) {
+                // Newly added teachers have no assignment yet -> always start as guru_umum
                 const autoAcc = buildAutoTeacherAccount({
                   teacherId: id,
                   name: String(payload.name || 'Guru'),
                   email: String(payload.email || ''),
-                  position: String(payload.position || ''),
-                  teachingFields: String(payload.teachingFields || ''),
+                  position: '',
+                  teachingFields: '',
                   existingUsernames: dataRef.current.managedUsers.map((u) => u.username),
                   ownerId,
                 });
@@ -2100,7 +2111,7 @@ export function App() {
                   void provisionManagedUserForCloudLogin(autoAcc, true).catch(() => {});
                 }
                 notify(
-                  `Guru & akun otomatis dibuat — Username: ${autoAcc.username} · Password: ${DEFAULT_TEACHER_PASSWORD}`,
+                  `Guru & akun otomatis dibuat (Guru Umum) — Username: ${autoAcc.username} · Password: ${DEFAULT_TEACHER_PASSWORD}`,
                   'success',
                 );
               }
@@ -2126,15 +2137,16 @@ export function App() {
                   ownerId,
                 });
                 if (asgSync.changed) {
-                  const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                  const userSync = syncTeacherAssignmentsToManagedUsers(
                     asgSync.assignments,
                     cur.teachers,
                     cur.managedUsers,
+                    cur.dutySchedules,
                   );
                   commitSnapshot({
                     ...cur,
                     teacherAssignments: asgSync.assignments,
-                    managedUsers: coordSync.users,
+                    managedUsers: userSync.users,
                     auditLogs: appendLocalAudit(
                       cur,
                       'SYNC_CLASS_HOMEROOM',
@@ -2154,6 +2166,14 @@ export function App() {
                     for (const delId of asgSync.deletedIds) {
                       await deleteOwnedDoc('teacherAssignments', delId);
                     }
+                    for (const u of userSync.changedUsers) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
                   }
                 }
               }
@@ -2164,21 +2184,22 @@ export function App() {
                   assignment: null,
                   previousAssignment: deletedAsg,
                 });
-                const coordSync = syncCoordinatorAssignmentsToManagedUsers(
+                const userSync = syncTeacherAssignmentsToManagedUsers(
                   cur.teacherAssignments,
                   cur.teachers,
                   cur.managedUsers,
+                  cur.dutySchedules,
                 );
-                if (classSync.changedCount > 0 || coordSync.changedCount > 0) {
+                if (classSync.changedCount > 0 || userSync.changedCount > 0) {
                   commitSnapshot({
                     ...cur,
                     classes: classSync.classes,
-                    managedUsers: coordSync.users,
+                    managedUsers: userSync.users,
                     auditLogs: appendLocalAudit(
                       cur,
                       'SYNC_ASSIGNMENT_DELETE',
                       'teacherAssignments',
-                      `Sinkronisasi hapus penugasan ${deletedAsg?.teacherName || id} ke Kelas & Akses Koordinator.`,
+                      `Sinkronisasi hapus penugasan ${deletedAsg?.teacherName || id} ke Kelas & Manajemen Akun Guru.`,
                     ),
                   });
                   if (!demoMode) {
@@ -2195,28 +2216,24 @@ export function App() {
                         }
                       }
                     }
-                    if (coordSync.changedCount > 0) {
-                      for (const u of coordSync.users) {
-                        const prevU = cur.managedUsers.find((pu) => pu.id === u.id);
-                        if (prevU && JSON.stringify(prevU) !== JSON.stringify(u)) {
-                          await saveOwnedDoc(
-                            'managedUsers',
-                            u.id,
-                            u as unknown as Record<string, unknown>,
-                            ownerId,
-                          );
-                        }
-                      }
+                    for (const u of userSync.changedUsers) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
                     }
                   }
                 }
               }
               if (col === 'dutySchedules') {
                 const cur = dataRef.current;
-                const synced = syncDutySchedulesToManagedUsers(
-                  cur.dutySchedules,
+                const synced = syncTeacherAssignmentsToManagedUsers(
+                  cur.teacherAssignments,
                   cur.teachers,
                   cur.managedUsers,
+                  cur.dutySchedules,
                 );
                 if (synced.changedCount > 0) {
                   commitSnapshot({
@@ -2229,6 +2246,16 @@ export function App() {
                       `Sinkronisasi hapus jadwal piket ke ${synced.changedCount} akun guru.`,
                     ),
                   });
+                  if (!demoMode) {
+                    for (const u of synced.changedUsers) {
+                      await saveOwnedDoc(
+                        'managedUsers',
+                        u.id,
+                        u as unknown as Record<string, unknown>,
+                        ownerId,
+                      );
+                    }
+                  }
                 }
               }
             }}

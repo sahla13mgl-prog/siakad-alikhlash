@@ -396,8 +396,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
 
       {/* Auto-account guidance */}
       <div className="rounded-xl border border-[#CFD8DC] bg-[#F5F7FA] px-4 py-3 text-xs text-[#37474F]">
-        <span className="font-semibold text-[#263238]">Aturan Akun &amp; Koordinator:</span>{' '}
-        Akun <strong>Guru</strong> dibuat otomatis saat menambah data guru (password awal <span className="font-mono font-semibold">alikhlash1</span>) dan akun <strong>Siswa</strong> dari NISN/NIS (password awal <span className="font-mono font-semibold">sdqu2026</span>); keduanya wajib ganti password saat login pertama. Akses <strong>Koordinator</strong> kini mengikuti akun guru melalui checklist di <strong>Buku Induk → Data Guru &amp; Penugasan</strong>.
+        <span className="font-semibold text-[#263238]">Integrasi Penugasan &amp; Akun:</span>{' '}
+        Akun <strong>Guru</strong> dibuat otomatis saat menambah data guru (password awal <span className="font-mono font-semibold">alikhlash1</span>) dan akun <strong>Siswa</strong> dari NISN/NIS (password awal <span className="font-mono font-semibold">sdqu2026</span>); keduanya wajib ganti password saat login pertama. Seluruh akses guru (<strong>Umum, Mapel, Diniyah, Tahfiz, Ummi, Koordinator, &amp; Piket</strong>) otomatis mengikuti <strong>Penugasan Guru</strong> &amp; <strong>Jadwal Piket</strong>. Jika belum ada penugasan, akun guru otomatis menjadi <strong>Guru Umum</strong>.
       </div>
 
       {/* Unified toolbar: Dropdown Jenis User + Search + Add */}

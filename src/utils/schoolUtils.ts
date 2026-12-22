@@ -414,48 +414,133 @@ function resolvePrimaryRoleFromSelected(
   return 'guru_kelas';
 }
 
+function findTeacherForManagedUser(
+  user: ManagedUser,
+  teachers: Teacher[],
+): Teacher | undefined {
+  const byId = teachers.find((t) => user.id === `usr_tch_${t.id}`);
+  if (byId) return byId;
+
+  const userEmail = (user.email || '').trim().toLowerCase();
+  if (userEmail) {
+    const byEmail = teachers.find(
+      (t) => (t.email || '').trim().toLowerCase() === userEmail,
+    );
+    if (byEmail) return byEmail;
+  }
+
+  const userNorm = user.displayName
+    .toLowerCase()
+    .replace(/\b(ustadzah|ustadz|ustzh|ust|hj|h|dr|drs|ir|s\.?pd\.?i?|m\.?pd|al-?hafiz)\b\.?/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (userNorm) {
+    const exactNormMatches = teachers.filter((t) => {
+      const tNorm = t.name
+        .toLowerCase()
+        .replace(/\b(ustadzah|ustadz|ustzh|ust|hj|h|dr|drs|ir|s\.?pd\.?i?|m\.?pd|al-?hafiz)\b\.?/gi, ' ')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return tNorm === userNorm;
+    });
+    if (exactNormMatches.length === 1) return exactNormMatches[0];
+  }
+
+  const fuzzyMatches = teachers.filter((t) => matchesTeacherName(user.displayName, t.name));
+  return fuzzyMatches.length === 1 ? fuzzyMatches[0] : undefined;
+}
+
+function doesAssignmentBelongToTeacher(
+  assignment: TeacherAssignment,
+  user: ManagedUser,
+  matchedTeacher: Teacher | undefined,
+): boolean {
+  if (assignment.teacherId) {
+    return Boolean(matchedTeacher && assignment.teacherId === matchedTeacher.id);
+  }
+  if (matchedTeacher && matchesTeacherName(assignment.teacherName, matchedTeacher.name)) {
+    return true;
+  }
+  return matchesTeacherName(assignment.teacherName, user.displayName);
+}
+
+function stringArraysEqual(a?: string[], b?: string[]): boolean {
+  const arrA = Array.isArray(a) ? a : [];
+  const arrB = Array.isArray(b) ? b : [];
+  if (arrA.length !== arrB.length) return false;
+  return arrA.every((item, idx) => item === arrB[idx]);
+}
+
 /**
- * Synchronizes active Penugasan Koordinator entries directly into teacher ManagedUser accounts.
- * - Teachers with ≥1 active coordinator assignment automatically receive `koordinator` + `coordinatorRoles`.
- * - Teachers with 0 active coordinator assignments have `koordinator` & `coordinatorRoles` stripped (preserving other teaching roles).
- * - Legacy standalone `category: 'koordinator'` accounts that match a teacher are upgraded to `category: 'guru'`.
+ * Single source of truth that synchronizes ALL active Penugasan Guru (and optionally
+ * Jadwal Piket) into teacher ManagedUser accounts.
+ * - Teachers with ≥1 active assignment receive the exact union of their assigned roles,
+ *   `assignedSubjects` (for `guru_mapel`), and `coordinatorRoles` (for `koordinator`).
+ * - Teachers with 0 active assignments automatically default to `['guru_umum']`
+ *   (plus `'guru_piket'` if active in Jadwal Piket).
+ * - Legacy standalone `category: 'koordinator'` accounts matching a teacher are upgraded to `'guru'`.
  */
-export function syncCoordinatorAssignmentsToManagedUsers(
+export function syncTeacherAssignmentsToManagedUsers(
   teacherAssignments: TeacherAssignment[],
   teachers: Teacher[],
   users: ManagedUser[],
-): { users: ManagedUser[]; changedCount: number } {
+  dutySchedules?: DutyScheduleItem[],
+): { users: ManagedUser[]; changedCount: number; changedUsers: ManagedUser[] } {
   const activeAssignments = teacherAssignments.filter((a) => a.active !== false);
+  const activeDutySchedules = Array.isArray(dutySchedules)
+    ? dutySchedules.filter((d) => d.active !== false && d.days.length > 0)
+    : null;
+
   let changedCount = 0;
+  const changedUsers: ManagedUser[] = [];
+  const nowIso = new Date().toISOString();
 
   const next = users.map((u) => {
-    const matchedTeacher = teachers.find(
-      (t) =>
-        u.id === `usr_tch_${t.id}` ||
-        (u.email && t.email && u.email.toLowerCase() === t.email.toLowerCase()) ||
-        matchesTeacherName(u.displayName, t.name),
-    );
+    const matchedTeacher = findTeacherForManagedUser(u, teachers);
     if (u.category !== 'guru' && !(u.category === 'koordinator' && matchedTeacher)) {
       return u;
     }
 
-    const myAssignments = activeAssignments.filter(
-      (a) =>
-        (matchedTeacher && a.teacherId && a.teacherId === matchedTeacher.id) ||
-        matchesTeacherName(a.teacherName, u.displayName) ||
-        (matchedTeacher && matchesTeacherName(a.teacherName, matchedTeacher.name)),
+    const myAssignments = activeAssignments.filter((a) =>
+      doesAssignmentBelongToTeacher(a, u, matchedTeacher),
     );
 
+    const roleSet = new Set<TeacherAccessType>();
     const coordRoleSet = new Set<CoordinatorRole>();
+    const mapelSubjectSet = new Set<string>();
+
     myAssignments.forEach((a) => {
       const roles = getEffectiveAssignmentRoles(a);
+      roles.forEach((r) => {
+        if (r === 'guru_piket') return; // governed by Jadwal Piket
+        roleSet.add(r);
+      });
       if (roles.includes('koordinator')) {
         getEffectiveAssignmentCoordinatorRoles(a).forEach((cr) => coordRoleSet.add(cr));
       }
+      if (roles.includes('guru_mapel')) {
+        (a.assignedSubjects ?? []).forEach((s) => {
+          const trimmed = s.trim();
+          if (trimmed) mapelSubjectSet.add(trimmed);
+        });
+      }
     });
+
     const nextCoordRoles = Array.from(coordRoleSet);
     const hasCoord = nextCoordRoles.length > 0;
+    if (!hasCoord) {
+      roleSet.delete('koordinator');
+    }
 
+    // If no active teaching/coordinator assignment exists, default strictly to guru_umum
+    if (roleSet.size === 0) {
+      roleSet.add('guru_umum');
+    }
+
+    // Resolve guru_piket strictly from dutySchedules when supplied; otherwise preserve existing flag
     const currentAccesses =
       Array.isArray(u.teacherAccesses) && u.teacherAccesses.length > 0
         ? [...u.teacherAccesses]
@@ -463,52 +548,113 @@ export function syncCoordinatorAssignmentsToManagedUsers(
           ? [u.teacherAccess]
           : [];
 
-    // Collect teaching accesses from assignments if upgrading from standalone koordinator
-    const derivedAccesses = new Set<TeacherAccessType>(currentAccesses);
-    if (u.category === 'koordinator') {
-      myAssignments.forEach((a) => {
-        getEffectiveAssignmentRoles(a).forEach((r) => derivedAccesses.add(r));
-      });
+    let hasActiveDuty = currentAccesses.includes('guru_piket');
+    let nextNote = u.scheduleNote || '';
+
+    if (activeDutySchedules) {
+      const myDuties = activeDutySchedules.filter((d) =>
+        d.teacherId
+          ? Boolean(matchedTeacher && d.teacherId === matchedTeacher.id)
+          : (matchedTeacher && matchesTeacherName(d.teacherName, matchedTeacher.name)) ||
+            matchesTeacherName(d.teacherName, u.displayName),
+      );
+      hasActiveDuty = myDuties.length > 0;
+
+      const dutyDays = Array.from(new Set(myDuties.flatMap((d) => d.days))).sort(
+        (a, b) => ALL_DAYS.indexOf(a) - ALL_DAYS.indexOf(b),
+      );
+      const baseNote = (u.scheduleNote || '')
+        .replace(/\s*·?\s*Piket:?\s*[^·]+/gi, '')
+        .replace(/^Piket:?\s*[^·]+/gi, '')
+        .trim();
+      const dutyTag = dutyDays.length > 0 ? `Piket: ${dutyDays.join(', ')}` : '';
+      nextNote = [baseNote, dutyTag].filter(Boolean).join(' · ');
     }
 
-    if (hasCoord) {
-      derivedAccesses.add('koordinator');
-    } else {
-      derivedAccesses.delete('koordinator');
+    if (hasActiveDuty) {
+      roleSet.add('guru_piket');
     }
 
-    const finalAccesses: TeacherAccessType[] =
-      derivedAccesses.size > 0
-        ? Array.from(derivedAccesses)
-        : hasCoord
-          ? ['koordinator']
-          : ['guru_umum'];
+    const accessOrder: TeacherAccessType[] = [
+      'guru_umum',
+      'guru_mapel',
+      'guru_diniyah',
+      'guru_tahfiz',
+      'guru_ummi',
+      'koordinator',
+      'guru_piket',
+    ];
+    const finalAccesses = accessOrder.filter((r) => roleSet.has(r));
+    const hasMapel = finalAccesses.includes('guru_mapel');
+    const nextAssignedSubjects = hasMapel ? Array.from(mapelSubjectSet) : [];
 
     const prevCoordRoles = Array.isArray(u.coordinatorRoles) ? u.coordinatorRoles : [];
-    const coordChanged =
-      nextCoordRoles.length !== prevCoordRoles.length ||
-      nextCoordRoles.some((r) => !prevCoordRoles.includes(r));
-    const accessChanged =
-      finalAccesses.length !== currentAccesses.length ||
-      finalAccesses.some((a) => !currentAccesses.includes(a));
-    const categoryChanged = u.category === 'koordinator';
+    const prevAssignedSubjects = Array.isArray(u.assignedSubjects) ? u.assignedSubjects : [];
 
-    if (!coordChanged && !accessChanged && !categoryChanged) {
+    const accessChanged = !stringArraysEqual(finalAccesses, currentAccesses);
+    const primaryChanged = u.teacherAccess !== finalAccesses[0];
+    const coordChanged = !stringArraysEqual(nextCoordRoles, prevCoordRoles);
+    const subjectsChanged =
+      hasMapel
+        ? !stringArraysEqual(nextAssignedSubjects, prevAssignedSubjects)
+        : prevAssignedSubjects.length > 0 || u.assignedSubjects !== undefined;
+    const categoryChanged = u.category === 'koordinator';
+    const noteChanged = activeDutySchedules ? nextNote !== (u.scheduleNote || '') : false;
+
+    if (
+      !accessChanged &&
+      !primaryChanged &&
+      !coordChanged &&
+      !subjectsChanged &&
+      !categoryChanged &&
+      !noteChanged
+    ) {
       return u;
     }
 
     changedCount += 1;
-    return {
+    const updated: ManagedUser = {
       ...u,
-      category: 'guru' as const,
+      category: 'guru',
       teacherAccesses: finalAccesses,
       teacherAccess: finalAccesses[0],
-      coordinatorRoles: hasCoord ? nextCoordRoles : undefined,
-      coordinatorRole: hasCoord ? nextCoordRoles[0] : undefined,
+      ...(hasCoord
+        ? { coordinatorRoles: nextCoordRoles, coordinatorRole: nextCoordRoles[0] }
+        : { coordinatorRoles: undefined, coordinatorRole: undefined }),
+      ...(hasMapel
+        ? { assignedSubjects: nextAssignedSubjects }
+        : { assignedSubjects: undefined }),
+      ...(activeDutySchedules ? { scheduleNote: nextNote } : {}),
+      updatedAt: nowIso,
     };
+    if (!hasCoord) {
+      delete updated.coordinatorRoles;
+      delete updated.coordinatorRole;
+    }
+    if (!hasMapel) {
+      delete updated.assignedSubjects;
+    }
+    changedUsers.push(updated);
+    return updated;
   });
 
-  return { users: next, changedCount };
+  return { users: next, changedCount, changedUsers };
+}
+
+/**
+ * Backward-compatible alias delegating to `syncTeacherAssignmentsToManagedUsers`.
+ */
+export function syncCoordinatorAssignmentsToManagedUsers(
+  teacherAssignments: TeacherAssignment[],
+  teachers: Teacher[],
+  users: ManagedUser[],
+): { users: ManagedUser[]; changedCount: number } {
+  const { users: synced, changedCount } = syncTeacherAssignmentsToManagedUsers(
+    teacherAssignments,
+    teachers,
+    users,
+  );
+  return { users: synced, changedCount };
 }
 
 /**

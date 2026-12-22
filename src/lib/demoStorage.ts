@@ -4,9 +4,8 @@ import { DEFAULT_GRADE_WEIGHTS } from '../utils/academic';
 import { buildBackupRecord, DEFAULT_REPORT_TEMPLATE } from '../utils/advancedSchool';
 import {
   reconcileClassesAndAssignments,
-  syncCoordinatorAssignmentsToManagedUsers,
-  syncDutySchedulesToManagedUsers,
   syncMissingManagedAccounts,
+  syncTeacherAssignmentsToManagedUsers,
 } from '../utils/schoolUtils';
 
 const DEMO_SESSION_KEY = 'al_ikhlash_demo_session_v1';
@@ -803,22 +802,17 @@ export function loadDemoSnapshot(ownerId = 'school_admin'): SchoolSnapshot {
       hydrated.managedUsers,
       ownerId,
     );
-    const dutySynced = syncDutySchedulesToManagedUsers(
-      hydrated.dutySchedules,
-      hydrated.teachers,
-      synced.users,
-    );
-    const coordSynced = syncCoordinatorAssignmentsToManagedUsers(
+    const fullUserSync = syncTeacherAssignmentsToManagedUsers(
       hydrated.teacherAssignments,
       hydrated.teachers,
-      dutySynced.users,
+      synced.users,
+      hydrated.dutySchedules,
     );
-    hydrated.managedUsers = coordSynced.users;
+    hydrated.managedUsers = fullUserSync.users;
 
     if (
       synced.addedCount > 0 ||
-      dutySynced.changedCount > 0 ||
-      coordSynced.changedCount > 0 ||
+      fullUserSync.changedCount > 0 ||
       reconciled.changedCount > 0
     ) {
       window.localStorage.setItem(DEMO_DATA_KEY, JSON.stringify(hydrated));
@@ -851,15 +845,11 @@ export function resetDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
     fresh.managedUsers,
     ownerId,
   ).users;
-  fresh.managedUsers = syncDutySchedulesToManagedUsers(
-    fresh.dutySchedules,
-    fresh.teachers,
-    fresh.managedUsers,
-  ).users;
-  fresh.managedUsers = syncCoordinatorAssignmentsToManagedUsers(
+  fresh.managedUsers = syncTeacherAssignmentsToManagedUsers(
     fresh.teacherAssignments,
     fresh.teachers,
     fresh.managedUsers,
+    fresh.dutySchedules,
   ).users;
   saveDemoSnapshot(fresh);
   return fresh;

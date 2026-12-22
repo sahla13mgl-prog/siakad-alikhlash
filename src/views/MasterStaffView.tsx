@@ -775,7 +775,11 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                 } else {
                   await onSaveDoc('teacherAssignments', id, payload as unknown as Record<string, unknown>);
                 }
-                flashSuccess(editingAssignId ? 'Penugasan guru diperbarui.' : 'Penugasan guru berhasil disimpan.');
+                flashSuccess(
+                  editingAssignId
+                    ? 'Penugasan guru & akses akun di Manajemen Pengguna otomatis diperbarui.'
+                    : 'Penugasan guru disimpan & akses akun di Manajemen Pengguna otomatis diperbarui.',
+                );
                 resetAssignForm();
               } catch (err) {
                 setFormError(err instanceof Error ? err.message : 'Gagal menyimpan penugasan.');
