@@ -31,6 +31,10 @@ import {
   getTeacherProgramGroups,
   getTeacherDiniyahClasses,
   formatDueDateTime,
+  matchesTeacherName,
+  resolveLiveTeacherSubjects,
+  resolveDefaultTeacherForScheduleSubject,
+  filterSchedulesForTeacherWorkspace,
 } from './academic';
 
 test('calculateFinalScore computes weighted average accurately', () => {
@@ -482,3 +486,192 @@ test('getTeacherProgramGroups, getTeacherDiniyahClasses, and formatDueDateTime w
   assert.equal(formatDueDateTime('2026-12-25T14:30'), '2026-12-25 pukul 14:30');
   assert.equal(formatDueDateTime('2026-12-25'), '2026-12-25');
 });
+
+test('matchesTeacherName prevents first-name collisions while supporting single-word and subset queries', () => {
+  assert.equal(matchesTeacherName('Ustadz Ahmad Fauzi, S.Pd.', 'Ustadz Ahmad Hidayat'), false);
+  assert.equal(matchesTeacherName('Ahmad Fauzi', 'Ahmad Hidayat'), false);
+  assert.equal(matchesTeacherName('Ustadz Salman Al-Farisi', 'Salman'), true);
+  assert.equal(matchesTeacherName('Siti Rahmah', 'Ustadzah Siti Rahmah, S.Pd.'), true);
+  assert.equal(matchesTeacherName('', 'Ahmad'), false);
+});
+
+test('getTeacherProgramGroups supports strict scoping and teacherId precedence', () => {
+  const groups = [
+    {
+      id: 'g1',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah A',
+      teacherId: 'tch_a',
+      teacherName: 'Ustadz Ahmad Fauzi',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+    {
+      id: 'g2',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah B',
+      teacherId: 'tch_b',
+      teacherName: 'Ustadz Ahmad Hidayat',
+      studentIds: ['s2'],
+      academicYear: '2026/2027',
+      ownerId: 'demo',
+    },
+  ];
+  assert.deepEqual(
+    getTeacherProgramGroups('Ustadz Baru', groups, 'Tahfiz', { strict: true }).map((g) => g.id),
+    [],
+  );
+  assert.deepEqual(
+    getTeacherProgramGroups('Nama Berbeda', groups, 'Tahfiz', { strict: true, teacherId: 'tch_b' }).map((g) => g.id),
+    ['g2'],
+  );
+  assert.deepEqual(
+    getTeacherProgramGroups('Ustadz Ahmad Fauzi', groups, 'Tahfiz', { strict: true }).map((g) => g.id),
+    ['g1'],
+  );
+});
+
+test('resolveLiveTeacherSubjects prefers live assignments and falls back cleanly', () => {
+  const assignments = [
+    {
+      id: 'a1',
+      teacherId: 'tch_1',
+      teacherName: 'Ustadz Budi',
+      roleType: 'guru_mapel' as const,
+      selectedRoles: ['guru_mapel' as const],
+      assignedSubjects: ['Matematika', 'IPAS'],
+      targetName: 'Mapel: Matematika, IPAS',
+      academicYear: '2026/2027',
+      period: 'Semester Ganjil 2026/2027',
+      active: true,
+      ownerId: 'admin',
+    },
+  ];
+  assert.deepEqual(
+    resolveLiveTeacherSubjects({
+      teacherId: 'tch_1',
+      teacherName: 'Ustadz Budi',
+      assignments,
+      fallbackSubjects: ['Bahasa Indonesia'],
+    }),
+    ['Matematika', 'IPAS'],
+  );
+  assert.deepEqual(
+    resolveLiveTeacherSubjects({
+      teacherId: 'tch_2',
+      teacherName: 'Ustadz Lain',
+      assignments,
+      fallbackSubjects: ['SBdP'],
+    }),
+    ['SBdP'],
+  );
+});
+
+test('resolveDefaultTeacherForScheduleSubject picks teacher from halaqah, diniyah, mapel, or homeroom', () => {
+  const programGroups = [
+    {
+      id: 'pg_t',
+      program: 'Tahfiz' as const,
+      name: 'Halaqah 1',
+      teacherName: 'Ustadz Salman',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'admin',
+    },
+    {
+      id: 'pg_u',
+      program: 'Ummi' as const,
+      name: 'Ummi 1',
+      teacherName: 'Ustadzah Maryam',
+      studentIds: ['s1'],
+      academicYear: '2026/2027',
+      ownerId: 'admin',
+    },
+  ];
+  const assignments = [
+    {
+      id: 'a_d',
+      teacherName: 'Ustadz Bilal',
+      roleType: 'guru_diniyah' as const,
+      selectedRoles: ['guru_diniyah' as const],
+      diniyahSubjects: ['Fiqih Ibadah'],
+      assignedClasses: ['Kelas 4A'],
+      targetName: 'Diniyah',
+      academicYear: '2026/2027',
+      period: 'Ganjil',
+      active: true,
+      ownerId: 'admin',
+    },
+    {
+      id: 'a_m',
+      teacherName: 'Ustadzah Nur',
+      roleType: 'guru_mapel' as const,
+      selectedRoles: ['guru_mapel' as const],
+      assignedSubjects: ['Matematika'],
+      targetName: 'Mapel',
+      academicYear: '2026/2027',
+      period: 'Ganjil',
+      active: true,
+      ownerId: 'admin',
+    },
+  ];
+  const classes = [
+    { id: 'c4', name: 'Kelas 4A', level: '4', homeroomTeacher: 'Ustadzah Fatimah', academicYear: '2026/2027', capacity: 28, room: 'R4', ownerId: 'admin' },
+  ];
+
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Istirahat', className: 'Kelas 4A', assignments, programGroups, classes }), '');
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Tahfiz Al-Quran', className: 'Kelas 4A', assignments, programGroups, classes }), 'Ustadz Salman');
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Metode Ummi', className: 'Kelas 4A', assignments, programGroups, classes }), 'Ustadzah Maryam');
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Fiqih Ibadah', className: 'Kelas 4A', assignments, programGroups, classes }), 'Ustadz Bilal');
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Matematika', className: 'Kelas 4A', assignments, programGroups, classes }), 'Ustadzah Nur');
+  assert.equal(resolveDefaultTeacherForScheduleSubject({ subjectName: 'Bahasa Indonesia', className: 'Kelas 4A', assignments, programGroups, classes }), 'Ustadzah Fatimah');
+});
+
+test('filterSchedulesForTeacherWorkspace strictly excludes breaks and scopes by role, teacher, and halaqah classes', () => {
+  const schedules = [
+    { id: '1', day: 'Senin' as const, startTime: '07:00', endTime: '07:45', classId: 'c1', className: 'Kelas 4A', subjectName: 'Tahfiz Pagi', teacherName: 'Ustadz Salman', room: 'Mushalla', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '2', day: 'Senin' as const, startTime: '07:00', endTime: '07:45', classId: 'c2', className: 'Kelas 5A', subjectName: 'Tahfiz Pagi', teacherName: 'Ustadz Zaid', room: 'Mushalla', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '3', day: 'Senin' as const, startTime: '08:00', endTime: '08:30', classId: 'c1', className: 'Kelas 4A', subjectName: 'Tahfiz Al-Quran', teacherName: '', room: 'Mushalla', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '4', day: 'Senin' as const, startTime: '09:30', endTime: '10:00', classId: 'c1', className: 'Kelas 4A', subjectName: 'Istirahat', teacherName: 'Ustadz Salman', room: '-', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '5', day: 'Senin' as const, startTime: '10:00', endTime: '10:45', classId: 'c1', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: '', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '6', day: 'Senin' as const, startTime: '10:45', endTime: '11:30', classId: 'c1', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  // Tahfiz teacher sees own scheduled Tahfiz + blank-teacher Tahfiz in their halaqah's class, NEVER Zaid or Istirahat
+  assert.deepEqual(
+    filterSchedulesForTeacherWorkspace({
+      schedules,
+      role: 'guru_tahfiz',
+      teacherName: 'Ustadz Salman',
+      day: 'Senin',
+      programGroupClassNames: ['Kelas 4A'],
+    }).map((s) => s.id),
+    ['1', '3'],
+  );
+
+  // Mapel teacher sees blank-teacher Matematika when assigned, never Tahfiz or Istirahat
+  assert.deepEqual(
+    filterSchedulesForTeacherWorkspace({
+      schedules,
+      role: 'guru_mapel',
+      teacherName: 'Ustadzah Nur',
+      day: 'Senin',
+      assignedSubjects: ['Matematika'],
+    }).map((s) => s.id),
+    ['5'],
+  );
+
+  // Diniyah teacher sees only their Diniyah lessons
+  assert.deepEqual(
+    filterSchedulesForTeacherWorkspace({
+      schedules,
+      role: 'guru_diniyah',
+      teacherName: 'Ustadz Bilal',
+      day: 'Senin',
+      diniyahClasses: ['Kelas 4A'],
+    }).map((s) => s.id),
+    ['6'],
+  );
+});
+

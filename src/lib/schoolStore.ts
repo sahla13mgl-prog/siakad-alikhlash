@@ -405,8 +405,22 @@ export async function loadAllSchoolData(
     listOwnedCollection<DutyScheduleItem>('dutySchedules', ownerId, 150),
   ]);
 
+  const pickLatestSettingsDoc = (list: SchoolSettings[]): SchoolSettings => {
+    if (list.length === 0) return defaultSchoolSettings(ownerId);
+    const sorted = [...list].sort((a, b) => {
+      const timeA = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+      const timeB = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+      if (Number.isFinite(timeB - timeA) && timeB !== timeA) return timeB - timeA;
+      const hasLogoA = Boolean(a.schoolLogoUrl?.trim());
+      const hasLogoB = Boolean(b.schoolLogoUrl?.trim());
+      if (hasLogoA !== hasLogoB) return hasLogoB ? 1 : -1;
+      return 0;
+    });
+    return sorted[0];
+  };
+
   return {
-    settings: settingsList[0] ?? defaultSchoolSettings(ownerId),
+    settings: pickLatestSettingsDoc(settingsList),
     students,
     teachers,
     classes,

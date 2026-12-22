@@ -10,12 +10,14 @@ import {
   buildWhatsAppCredentialsMessage,
   buildWhatsAppDirectUrl,
   buildWhatsAppUrl,
+  clearDeletedProgramGroupFromStudents,
+  ensureTeacherRoleForProgramGroup,
   filterMessagesForRole,
   matchStudentsForPortal,
   normalizeIndonesianPhone,
   syncMissingManagedAccounts,
 } from './schoolUtils';
-import type { ManagedUser, SchoolMessage, Student, Teacher } from '../types';
+import type { ManagedUser, SchoolMessage, Student, Teacher, TeacherAssignment } from '../types';
 
 const makeStudent = (overrides: Partial<Student> & Pick<Student, 'id' | 'name' | 'nis' | 'nisn' | 'className'>): Student => ({
   gender: 'L',
@@ -263,3 +265,68 @@ describe('Role-scoped communication & portal search', () => {
     assert.equal(byName.matchedClass, null);
   });
 });
+
+describe('ProgramGroup (Halaqah) synchronization helpers', () => {
+  it('ensureTeacherRoleForProgramGroup auto-adds guru_tahfiz/guru_ummi idempotently', () => {
+    const existing: TeacherAssignment[] = [
+      {
+        id: 'asg_1',
+        teacherId: 'tch_1',
+        teacherName: 'Ustadz Salman Al-Farisi',
+        roleType: 'guru_kelas',
+        selectedRoles: ['guru_umum'],
+        targetName: 'Wali Kelas 4A',
+        academicYear: '2026/2027',
+        period: 'Semester Ganjil 2026/2027',
+        active: true,
+        ownerId: 'admin',
+      },
+    ];
+
+    const first = ensureTeacherRoleForProgramGroup({
+      group: { program: 'Tahfiz', teacherId: 'tch_1', teacherName: 'Ustadz Salman Al-Farisi' },
+      assignments: existing,
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      ownerId: 'admin',
+    });
+    assert.equal(first.changed, true);
+    assert.deepEqual(first.upserted?.selectedRoles, ['guru_umum', 'guru_tahfiz']);
+
+    // Idempotent second call
+    const second = ensureTeacherRoleForProgramGroup({
+      group: { program: 'Tahfiz', teacherId: 'tch_1', teacherName: 'Ustadz Salman Al-Farisi' },
+      assignments: first.assignments,
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      ownerId: 'admin',
+    });
+    assert.equal(second.changed, false);
+
+    // Creates new assignment when teacher has none yet
+    const created = ensureTeacherRoleForProgramGroup({
+      group: { program: 'Ummi', teacherId: 'tch_2', teacherName: 'Ustadzah Maryam' },
+      assignments: first.assignments,
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      ownerId: 'admin',
+    });
+    assert.equal(created.changed, true);
+    assert.equal(created.assignments.length, 2);
+    assert.deepEqual(created.upserted?.selectedRoles, ['guru_ummi']);
+  });
+
+  it('clearDeletedProgramGroupFromStudents clears only matching program group references', () => {
+    const students: Student[] = [
+      makeStudent({ id: '1', nis: '1', nisn: '001', name: 'Ali', className: '4A', tahfizGroup: 'Halaqah A', ummiGroup: 'Ummi 1' }),
+      makeStudent({ id: '2', nis: '2', nisn: '002', name: 'Budi', className: '4A', tahfizGroup: 'Halaqah B', ummiGroup: 'Ummi 1' }),
+    ];
+
+    const res = clearDeletedProgramGroupFromStudents(students, { program: 'Tahfiz', name: 'Halaqah A' });
+    assert.equal(res.changedStudents.length, 1);
+    assert.equal(res.students[0].tahfizGroup, '');
+    assert.equal(res.students[0].ummiGroup, 'Ummi 1');
+    assert.equal(res.students[1].tahfizGroup, 'Halaqah B');
+  });
+});
+

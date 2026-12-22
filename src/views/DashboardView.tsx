@@ -101,6 +101,7 @@ function getTahfizScore(rec: TahfizRecord): number {
 interface DashboardViewProps {
   role: UserRole;
   userName: string;
+  teacherId?: string;
   teacherClassName?: string;
   assignedSubjects?: string[];
   isAdmin?: boolean;
@@ -123,6 +124,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   role,
   userName,
+  teacherId,
   teacherClassName,
   assignedSubjects,
   isAdmin = false,
@@ -167,6 +169,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Tahfiz workbench state
   const [tahfizTab, setTahfizTab] = useState<'setoran' | 'attendance' | 'history'>('setoran');
+  const [selectedTahfizGroupId, setSelectedTahfizGroupId] = useState<string>('');
   const [editingTahfizId, setEditingTahfizId] = useState<string | null>(null);
   const [thfStudentId, setThfStudentId] = useState('');
   const [thfActivityType, setThfActivityType] = useState<TahfizActivityType>('Ziyadah');
@@ -183,6 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Metode Ummi workbench state
   const [ummiTab, setUmmiTab] = useState<'setoran' | 'attendance' | 'history'>('setoran');
+  const [selectedUmmiGroupId, setSelectedUmmiGroupId] = useState<string>('');
   const [editingUmmiId, setEditingUmmiId] = useState<string | null>(null);
   const [ummStudentId, setUmmStudentId] = useState('');
   const [ummVolume, setUmmVolume] = useState('Jilid 1');
@@ -220,6 +224,104 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allTeacherAssignments = teacherAssignments ?? data.teacherAssignments;
   const allClasses = classes ?? data.classes;
 
+  // Diniyah active-day classes (resolved before schedules so filterSchedulesForTeacherWorkspace gets them)
+  const diniyahActiveClasses = useMemo(
+    () =>
+      getTeacherDiniyahClasses(userName, allClasses, allTeacherAssignments, allSchedules, todayDay, {
+        teacherId,
+      }),
+    [userName, allClasses, allTeacherAssignments, allSchedules, todayDay, teacherId],
+  );
+
+  // Strictly scoped Tahfiz halaqah groups & students for guru_tahfiz (NO fallback to all groups/students)
+  const myTahfizGroups = useMemo(
+    () => getTeacherProgramGroups(userName, allProgramGroups, 'Tahfiz', { strict: true, teacherId }),
+    [userName, allProgramGroups, teacherId],
+  );
+  const activeTahfizGroup =
+    myTahfizGroups.find((g) => g.id === selectedTahfizGroupId) ?? myTahfizGroups[0] ?? null;
+  const activeTahfizStudentIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (activeTahfizGroup) {
+      activeTahfizGroup.studentIds.forEach((id) => ids.add(id));
+    }
+    return ids;
+  }, [activeTahfizGroup]);
+  const myTahfizClassNames = useMemo(() => {
+    const allIds = new Set(myTahfizGroups.flatMap((g) => g.studentIds));
+    return Array.from(
+      new Set(
+        data.students
+          .filter((s) => allIds.has(s.id) && s.className)
+          .map((s) => s.className),
+      ),
+    );
+  }, [data.students, myTahfizGroups]);
+  const myTahfizStudents = useMemo(() => {
+    if (!activeTahfizGroup) return [];
+    const gNameLower = activeTahfizGroup.name.trim().toLowerCase();
+    return data.students.filter(
+      (s) =>
+        activeTahfizStudentIds.has(s.id) ||
+        (s.tahfizGroup && s.tahfizGroup.trim().toLowerCase() === gNameLower),
+    );
+  }, [data.students, activeTahfizGroup, activeTahfizStudentIds]);
+
+  const myTahfizStudentOptions = useMemo<SearchableOption[]>(
+    () =>
+      myTahfizStudents.map((s) => ({
+        value: s.id,
+        label: s.name,
+        sublabel: s.className,
+        keywords: `${s.nis} ${s.nisn} ${s.className} ${s.tahfizGroup || ''}`,
+      })),
+    [myTahfizStudents],
+  );
+
+  // Strictly scoped Ummi groups & students for guru_ummi (NO fallback to all groups/students)
+  const myUmmiGroups = useMemo(
+    () => getTeacherProgramGroups(userName, allProgramGroups, 'Ummi', { strict: true, teacherId }),
+    [userName, allProgramGroups, teacherId],
+  );
+  const activeUmmiGroup =
+    myUmmiGroups.find((g) => g.id === selectedUmmiGroupId) ?? myUmmiGroups[0] ?? null;
+  const activeUmmiStudentIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (activeUmmiGroup) {
+      activeUmmiGroup.studentIds.forEach((id) => ids.add(id));
+    }
+    return ids;
+  }, [activeUmmiGroup]);
+  const myUmmiClassNames = useMemo(() => {
+    const allIds = new Set(myUmmiGroups.flatMap((g) => g.studentIds));
+    return Array.from(
+      new Set(
+        data.students
+          .filter((s) => allIds.has(s.id) && s.className)
+          .map((s) => s.className),
+      ),
+    );
+  }, [data.students, myUmmiGroups]);
+  const myUmmiStudents = useMemo(() => {
+    if (!activeUmmiGroup) return [];
+    const gNameLower = activeUmmiGroup.name.trim().toLowerCase();
+    return data.students.filter(
+      (s) =>
+        activeUmmiStudentIds.has(s.id) ||
+        (s.ummiGroup && s.ummiGroup.trim().toLowerCase() === gNameLower),
+    );
+  }, [data.students, activeUmmiGroup, activeUmmiStudentIds]);
+  const myUmmiStudentOptions = useMemo<SearchableOption[]>(
+    () =>
+      myUmmiStudents.map((s) => ({
+        value: s.id,
+        label: s.name,
+        sublabel: s.ummiGroup || s.className,
+        keywords: `${s.nis} ${s.nisn} ${s.className} ${s.ummiGroup || ''}`,
+      })),
+    [myUmmiStudents],
+  );
+
   // Schedules strictly scoped to the active teacher's role/access (never includes Istirahat)
   const filteredSchedules = useMemo(
     () =>
@@ -227,11 +329,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         schedules: allSchedules,
         role,
         teacherName: userName,
+        teacherId,
         day: selectedDay,
         homeroomClassName: teacherClassName,
         assignedSubjects,
+        diniyahClasses: role === 'guru_diniyah' ? diniyahActiveClasses : [],
+        programGroupClassNames:
+          role === 'guru_tahfiz'
+            ? myTahfizClassNames
+            : role === 'guru_ummi'
+              ? myUmmiClassNames
+              : [],
       }),
-    [allSchedules, role, userName, selectedDay, teacherClassName, assignedSubjects],
+    [
+      allSchedules,
+      role,
+      userName,
+      teacherId,
+      selectedDay,
+      teacherClassName,
+      assignedSubjects,
+      diniyahActiveClasses,
+      myTahfizClassNames,
+      myUmmiClassNames,
+    ],
+  );
+
+  const myTahfizSchedulesToday = useMemo(
+    () =>
+      filterSchedulesForTeacherWorkspace({
+        schedules: allSchedules,
+        role: 'guru_tahfiz',
+        teacherName: userName,
+        teacherId,
+        day: todayDay,
+        programGroupClassNames: myTahfizClassNames,
+      }),
+    [allSchedules, userName, teacherId, todayDay, myTahfizClassNames],
+  );
+
+  const myUmmiSchedulesToday = useMemo(
+    () =>
+      filterSchedulesForTeacherWorkspace({
+        schedules: allSchedules,
+        role: 'guru_ummi',
+        teacherName: userName,
+        teacherId,
+        day: todayDay,
+        programGroupClassNames: myUmmiClassNames,
+      }),
+    [allSchedules, userName, teacherId, todayDay, myUmmiClassNames],
   );
 
   const activeSchedule =
@@ -254,81 +401,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       );
       if (byHome.length > 0) return byHome;
     }
-    return data.students.filter((s) => s.status === 'Aktif');
-  }, [activeSchedule, teacherClassName, data.students]);
-
-  // Tahfiz halaqah groups & students for guru_tahfiz
-  const myTahfizGroups = useMemo(
-    () => getTeacherProgramGroups(userName, allProgramGroups, 'Tahfiz'),
-    [userName, allProgramGroups],
-  );
-  const myTahfizStudentIds = useMemo(() => {
-    const ids = new Set<string>();
-    myTahfizGroups.forEach((g) => g.studentIds.forEach((id) => ids.add(id)));
-    return ids;
-  }, [myTahfizGroups]);
-  const myTahfizStudents = useMemo(() => {
-    if (myTahfizStudentIds.size > 0) {
-      return data.students.filter((s) => myTahfizStudentIds.has(s.id));
+    if (role === 'guru_mapel') {
+      return [];
     }
     return data.students.filter((s) => s.status === 'Aktif');
-  }, [data.students, myTahfizStudentIds]);
-
-  const myTahfizStudentOptions = useMemo<SearchableOption[]>(
-    () =>
-      myTahfizStudents.map((s) => ({
-        value: s.id,
-        label: s.name,
-        sublabel: s.className,
-        keywords: `${s.nis} ${s.nisn} ${s.className} ${s.tahfizGroup || ''}`,
-      })),
-    [myTahfizStudents],
-  );
-
-  // Ummi groups & students for guru_ummi
-  const myUmmiGroups = useMemo(
-    () => getTeacherProgramGroups(userName, allProgramGroups, 'Ummi'),
-    [userName, allProgramGroups],
-  );
-  const myUmmiStudentIds = useMemo(() => {
-    const ids = new Set<string>();
-    myUmmiGroups.forEach((g) => g.studentIds.forEach((id) => ids.add(id)));
-    return ids;
-  }, [myUmmiGroups]);
-  const myUmmiStudents = useMemo(() => {
-    if (myUmmiStudentIds.size > 0) {
-      return data.students.filter((s) => myUmmiStudentIds.has(s.id));
-    }
-    return data.students.filter((s) => s.status === 'Aktif');
-  }, [data.students, myUmmiStudentIds]);
-  const myUmmiStudentOptions = useMemo<SearchableOption[]>(
-    () =>
-      myUmmiStudents.map((s) => ({
-        value: s.id,
-        label: s.name,
-        sublabel: s.ummiGroup || s.className,
-        keywords: `${s.nis} ${s.nisn} ${s.className} ${s.ummiGroup || ''}`,
-      })),
-    [myUmmiStudents],
-  );
+  }, [activeSchedule, teacherClassName, role, data.students]);
 
   const tahfizAutoEval = evaluateTahfizTwoAspect(thfFluency, thfTajwid);
 
-  // Diniyah active-day classes & students for guru_diniyah
-  const diniyahActiveClasses = useMemo(
-    () => getTeacherDiniyahClasses(userName, allClasses, allTeacherAssignments, allSchedules, todayDay),
-    [userName, allClasses, allTeacherAssignments, allSchedules, todayDay],
-  );
   const myDiniyahSchedulesToday = useMemo(
     () =>
       filterSchedulesForTeacherWorkspace({
         schedules: allSchedules,
         role: 'guru_diniyah',
         teacherName: userName,
+        teacherId,
         day: todayDay,
         diniyahClasses: diniyahActiveClasses,
       }),
-    [allSchedules, userName, todayDay, diniyahActiveClasses],
+    [allSchedules, userName, teacherId, todayDay, diniyahActiveClasses],
   );
   const activeDiniyahClass =
     (diniyahSelectedClass && diniyahActiveClasses.includes(diniyahSelectedClass)
@@ -462,7 +553,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         id: existing ? existing.id : makeId('thf'),
         studentId: student.id,
         studentName: student.name,
-        groupName: student.tahfizGroup || myTahfizGroups[0]?.name || 'Halaqah Tahfiz',
+        groupName: activeTahfizGroup?.name || student.tahfizGroup || 'Halaqah Tahfiz',
         date: workspaceDate,
         surah: thfSurah.trim(),
         surahEnd: isMurajaah ? effectiveEndSurah : undefined,
@@ -523,7 +614,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         id: existing ? existing.id : makeId('umm'),
         studentId: student.id,
         studentName: student.name,
-        groupName: student.ummiGroup || myUmmiGroups[0]?.name || `Ummi ${ummVolume}`,
+        groupName: activeUmmiGroup?.name || student.ummiGroup || `Ummi ${ummVolume}`,
         date: workspaceDate,
         volume: ummVolume,
         page: safePage,
@@ -568,9 +659,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ? laporStudentOptions.find((s) => s.id === laporStudentId) ?? laporStudentOptions[0]
       : undefined;
     const contextClass = isTahfizWorkspace
-      ? myTahfizGroups[0]?.name || 'Halaqah Tahfiz'
+      ? activeTahfizGroup?.name || 'Halaqah Tahfiz'
       : isUmmiWorkspace
-        ? myUmmiGroups[0]?.name || 'Kelompok Metode Ummi'
+        ? activeUmmiGroup?.name || 'Kelompok Metode Ummi'
         : isDiniyahWorkspace
           ? laporEffectiveClass || 'Diniyah'
           : activeSchedule?.className || teacherClassName || 'Semua Kelas';
@@ -667,8 +758,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     rata: Math.round((val.sum / val.count) * 10) / 10,
   }));
 
-  const myTodayTahfizRecords = data.tahfizRecords.filter((r) => r.date === workspaceDate);
-  const myTodayUmmiRecords = data.ummiRecords.filter((r) => r.date === workspaceDate);
+  const myTodayTahfizRecords = data.tahfizRecords.filter((r) => {
+    if (r.date !== workspaceDate) return false;
+    if (!isTahfizWorkspace) return true;
+    if (!activeTahfizGroup) return false;
+    const gLower = activeTahfizGroup.name.trim().toLowerCase();
+    return (
+      activeTahfizStudentIds.has(r.studentId) ||
+      (r.groupName || '').trim().toLowerCase() === gLower
+    );
+  });
+  const myTodayUmmiRecords = data.ummiRecords.filter((r) => {
+    if (r.date !== workspaceDate) return false;
+    if (!isUmmiWorkspace) return true;
+    if (!activeUmmiGroup) return false;
+    const gLower = activeUmmiGroup.name.trim().toLowerCase();
+    return (
+      activeUmmiStudentIds.has(r.studentId) ||
+      (r.groupName || '').trim().toLowerCase() === gLower
+    );
+  });
   const primaryActionTarget: ModuleKey =
     role === 'guru_piket'
       ? 'attendance'
@@ -1025,24 +1134,79 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* ── GURU TAHFIZ ── */}
           {isTahfizWorkspace && (
             <div className="space-y-4">
+              {myTahfizSchedulesToday.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#546E7A]">
+                    Jadwal Tahfiz Anda · {todayDay}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {myTahfizSchedulesToday.map((sch) => (
+                      <div
+                        key={sch.id}
+                        className="rounded-lg border border-[#CFD8DC] bg-[#F5F7FA] px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#546E7A] font-mono">
+                          <span>
+                            {sch.startTime}–{sch.endTime}
+                          </span>
+                          <span className="font-sans font-semibold text-[#37474F]">
+                            {sch.className}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-[#263238] mt-0.5 truncate">
+                          {sch.subjectName}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F5F7FA] px-3.5 py-2.5 text-xs text-[#37474F]">
-                <span>
-                  Halaqah Diampu:{' '}
-                  <strong>
-                    {myTahfizGroups.length > 0
-                      ? myTahfizGroups.map((g) => g.name).join(', ')
-                      : 'Semua Halaqah Aktif'}
-                  </strong>{' '}
-                  · {myTahfizStudents.length} siswa halaqah
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>Halaqah Diampu:</span>
+                  {myTahfizGroups.length === 0 ? (
+                    <strong className="text-[#E65100]">Belum Ada Halaqah Ditugaskan</strong>
+                  ) : (
+                    myTahfizGroups.map((g) => {
+                      const active = activeTahfizGroup?.id === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTahfizGroupId(g.id);
+                            setThfStudentId('');
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#546E7A] bg-[#546E7A] text-white'
+                              : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
+                          }`}
+                        >
+                          {g.name} ({g.studentIds.length})
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('tahfiz')}
                   className="font-medium text-[#546E7A] hover:underline"
                 >
-                  Lihat Semua Laporan Tahfiz →
+                  Lihat Laporan Halaqah Saya →
                 </button>
               </div>
+
+              {myTahfizGroups.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#FFB74D] bg-[#FFF8E1] p-6 text-center text-xs text-[#5D4037]">
+                  Belum ada halaqah Tahfiz yang ditugaskan kepada Anda. Hubungi Administrator untuk
+                  menambahkan Anda sebagai guru pengampu pada menu{' '}
+                  <strong>Manajemen Akademik → Kelas Tahfiz</strong>.
+                </div>
+              ) : (
+                <>
 
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1127,16 +1291,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <option value="Pengulangan">Pengulangan</option>
                       </select>
                     </label>
-                    <label className="text-xs text-[#546E7A] space-y-1">
-                      <span className="font-medium">Ayat Awal</span>
-                      <input
-                        type="number"
-                        min={1}
-                        value={thfAyatStart}
-                        onChange={(e) => setThfAyatStart(Number(e.target.value))}
-                        className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238] tabular-nums"
-                      />
-                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs text-[#546E7A] space-y-1">
+                        <span className="font-medium">Ayat Awal</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={thfAyatStart}
+                          onChange={(e) => setThfAyatStart(Number(e.target.value))}
+                          className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238] tabular-nums"
+                        />
+                      </label>
+                      <label className="text-xs text-[#546E7A] space-y-1">
+                        <span className="font-medium">Ayat Akhir</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={thfAyatEnd}
+                          onChange={(e) => setThfAyatEnd(Number(e.target.value))}
+                          className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238] tabular-nums"
+                        />
+                      </label>
+                    </div>
                     <div className="text-xs text-[#546E7A] space-y-1 lg:col-span-2">
                       <span className="block font-medium">
                         {thfActivityType === 'Murajaah' ? 'Surat Awal (114 Surat) *' : 'Surat (114 Surat / 30 Juz) *'}
@@ -1166,16 +1342,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         />
                       </div>
                     )}
-                    <label className="text-xs text-[#546E7A] space-y-1">
-                      <span className="font-medium">Ayat Akhir</span>
-                      <input
-                        type="number"
-                        min={1}
-                        value={thfAyatEnd}
-                        onChange={(e) => setThfAyatEnd(Number(e.target.value))}
-                        className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238] tabular-nums"
-                      />
-                    </label>
                     <label className="text-xs text-[#546E7A] space-y-1">
                       <span className="font-medium">Kelancaran (0–100) *</span>
                       <input
@@ -1272,7 +1438,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 (onSaveAttendanceBatch ? (
                   <SessionAttendanceChecklist
                     program="Tahfiz"
-                    subjectOrGroup={myTahfizGroups[0]?.name || 'Halaqah Tahfiz'}
+                    subjectOrGroup={activeTahfizGroup?.name || 'Halaqah Tahfiz'}
                     date={workspaceDate}
                     students={myTahfizStudents}
                     existingRecords={allSessionAttendance}
@@ -1368,30 +1534,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                 </div>
               )}
+                </>
+              )}
             </div>
           )}
 
           {/* ── GURU METODE UMMI ── */}
           {isUmmiWorkspace && (
             <div className="space-y-4">
+              {myUmmiSchedulesToday.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#546E7A]">
+                    Jadwal Metode Ummi Anda · {todayDay}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {myUmmiSchedulesToday.map((sch) => (
+                      <div
+                        key={sch.id}
+                        className="rounded-lg border border-[#CFD8DC] bg-[#F5F7FA] px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#546E7A] font-mono">
+                          <span>
+                            {sch.startTime}–{sch.endTime}
+                          </span>
+                          <span className="font-sans font-semibold text-[#37474F]">
+                            {sch.className}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-[#263238] mt-0.5 truncate">
+                          {sch.subjectName}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F5F7FA] px-3.5 py-2.5 text-xs text-[#37474F]">
-                <span>
-                  Kelompok Diampu:{' '}
-                  <strong>
-                    {myUmmiGroups.length > 0
-                      ? myUmmiGroups.map((g) => `${g.name} (${g.session || 'Sesi 1'})`).join(', ')
-                      : 'Semua Kelompok Metode Ummi'}
-                  </strong>{' '}
-                  · {myUmmiStudents.length} siswa
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>Kelompok Diampu:</span>
+                  {myUmmiGroups.length === 0 ? (
+                    <strong className="text-[#E65100]">Belum Ada Kelompok Ditugaskan</strong>
+                  ) : (
+                    myUmmiGroups.map((g) => {
+                      const active = activeUmmiGroup?.id === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUmmiGroupId(g.id);
+                            setUmmStudentId('');
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#546E7A] bg-[#546E7A] text-white'
+                              : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
+                          }`}
+                        >
+                          {g.name} ({g.session || 'Sesi 1'}) · {g.studentIds.length}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('ummi')}
                   className="font-medium text-[#546E7A] hover:underline"
                 >
-                  Lihat Semua Laporan Metode Ummi →
+                  Lihat Laporan Kelompok Saya →
                 </button>
               </div>
+
+              {myUmmiGroups.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#FFB74D] bg-[#FFF8E1] p-6 text-center text-xs text-[#5D4037]">
+                  Belum ada kelompok Metode Ummi yang ditugaskan kepada Anda. Hubungi Administrator
+                  untuk menambahkan Anda sebagai guru pengampu pada menu{' '}
+                  <strong>Manajemen Akademik → Kelas Metode Ummi</strong>.
+                </div>
+              ) : (
+                <>
 
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1597,7 +1820,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 (onSaveAttendanceBatch ? (
                   <SessionAttendanceChecklist
                     program="Ummi"
-                    subjectOrGroup={myUmmiGroups[0]?.name || 'Kelompok Metode Ummi'}
+                    subjectOrGroup={activeUmmiGroup?.name || 'Kelompok Metode Ummi'}
                     date={workspaceDate}
                     students={myUmmiStudents}
                     existingRecords={allSessionAttendance}
@@ -1689,6 +1912,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     })
                   )}
                 </div>
+              )}
+                </>
               )}
             </div>
           )}

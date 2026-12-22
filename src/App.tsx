@@ -67,10 +67,14 @@ import {
   getTeacherDutyDays,
   getTeacherProgramGroups,
   isTeacherOnDutyToday,
+  matchesTeacherName,
   resolveEffectiveGradeWeights,
+  resolveLiveTeacherSubjects,
 } from './utils/academic';
 import {
+  clearDeletedProgramGroupFromStudents,
   clearReportsOnlyData,
+  ensureTeacherRoleForProgramGroup,
   filterMessagesForRole,
   getEffectiveAssignmentRoles,
   REPORT_ONLY_COLLECTIONS,
@@ -1055,7 +1059,7 @@ export function App() {
       dataRef.current = next;
       saveDemoSnapshot(next);
       setData(next);
-      if (firebaseUser && ownerId) {
+      if (firebaseUser && ownerId && (isGoogleCloudAdmin || activeRole === 'administrator')) {
         void pushSnapshotDiffToFirestore(prev, next, ownerId)
           .then((changed) => {
             if (changed > 0) {
@@ -1071,7 +1075,7 @@ export function App() {
           });
       }
     },
-    [firebaseUser, ownerId, notify],
+    [firebaseUser, ownerId, isGoogleCloudAdmin, activeRole, notify],
   );
 
   const handleClearReportsOnly = useCallback(async () => {
@@ -1526,8 +1530,25 @@ export function App() {
 
   const effectiveSchoolLogo = data.settings.schoolLogoUrl || schoolCrestLogo;
   const activeManagedUser = profile
-    ? data.managedUsers.find((u) => u.id === profile.uid)
+    ? data.managedUsers.find(
+        (u) =>
+          (profile.managedUserId && u.id === profile.managedUserId) ||
+          u.id === profile.uid,
+      )
     : undefined;
+  const activeTeacher = data.teachers.find((t) => {
+    if (profile?.email && t.email && t.email.trim().toLowerCase() === profile.email.trim().toLowerCase()) {
+      return true;
+    }
+    return matchesTeacherName(t.name, actorName);
+  });
+  const activeTeacherId = activeTeacher?.id;
+  const effectiveAssignedSubjects = resolveLiveTeacherSubjects({
+    teacherId: activeTeacherId,
+    teacherName: actorName,
+    assignments: data.teacherAssignments,
+    fallbackSubjects: activeManagedUser?.assignedSubjects ?? profile?.assignedSubjects ?? [],
+  });
 
   const isAdmin = activeRole === 'administrator';
   const readOnlyForParent = activeRole === 'orang_tua';
@@ -1538,31 +1559,65 @@ export function App() {
       ? getHomeroomClassForTeacher(actorName, data.classes, data.teacherAssignments)
       : null;
 
+  const isStrictTahfizRole = activeRole === 'guru_tahfiz';
+  const isStrictUmmiRole = activeRole === 'guru_ummi';
+  const assignedTahfizGroups = isStrictTahfizRole
+    ? getTeacherProgramGroups(actorName, data.programGroups, 'Tahfiz', {
+        strict: true,
+        teacherId: activeTeacherId,
+      })
+    : [];
+  const assignedUmmiGroups = isStrictUmmiRole
+    ? getTeacherProgramGroups(actorName, data.programGroups, 'Ummi', {
+        strict: true,
+        teacherId: activeTeacherId,
+      })
+    : [];
+  const activeProgramGroups = isStrictTahfizRole
+    ? assignedTahfizGroups
+    : isStrictUmmiRole
+      ? assignedUmmiGroups
+      : [];
+  const activeProgramGroupStudentIds = new Set(
+    activeProgramGroups.flatMap((g) => g.studentIds),
+  );
+  const activeProgramGroupNames = new Set(
+    activeProgramGroups.map((g) => g.name.trim().toLowerCase()).filter(Boolean),
+  );
+
+  const isProgramStudent = (s: Student) => {
+    if (activeProgramGroupStudentIds.has(s.id)) return true;
+    if (isStrictTahfizRole && s.tahfizGroup) {
+      return activeProgramGroupNames.has(s.tahfizGroup.trim().toLowerCase());
+    }
+    if (isStrictUmmiRole && s.ummiGroup) {
+      return activeProgramGroupNames.has(s.ummiGroup.trim().toLowerCase());
+    }
+    return false;
+  };
+
   const scopedStudents = hasStudentScope
     ? data.students.filter((s) => linkedStudentIds.includes(s.id))
-    : assignedHomeroom
-      ? data.students.filter(
-          (s) => s.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
-        )
-      : data.students;
+    : isStrictTahfizRole || isStrictUmmiRole
+      ? data.students.filter(isProgramStudent)
+      : assignedHomeroom
+        ? data.students.filter(
+            (s) => s.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+          )
+        : data.students;
   const scopedStudentIdSet = new Set(scopedStudents.map((s) => s.id));
   const scopedStudentNameSet = new Set(scopedStudents.map((s) => s.name.toLowerCase()));
 
   const roleDiniyahClasses =
     activeRole === 'guru_diniyah'
-      ? getTeacherDiniyahClasses(actorName, data.classes, data.teacherAssignments, data.lessonSchedules)
+      ? getTeacherDiniyahClasses(actorName, data.classes, data.teacherAssignments, data.lessonSchedules, undefined, {
+          teacherId: activeTeacherId,
+        })
       : [];
 
   const roleProgramStudentNames = (() => {
-    if (activeRole === 'guru_tahfiz' || activeRole === 'guru_ummi') {
-      const program = activeRole === 'guru_tahfiz' ? 'Tahfiz' : 'Ummi';
-      const myGroups = getTeacherProgramGroups(actorName, data.programGroups, program);
-      const idSet = new Set(myGroups.flatMap((g) => g.studentIds));
-      return new Set(
-        data.students
-          .filter((s) => idSet.has(s.id))
-          .map((s) => s.name.trim().toLowerCase()),
-      );
+    if (isStrictTahfizRole || isStrictUmmiRole) {
+      return scopedStudentNameSet;
     }
     if (activeRole === 'guru_diniyah' && roleDiniyahClasses.length > 0) {
       const clsSet = new Set(roleDiniyahClasses.map((c) => c.toLowerCase()));
@@ -1597,32 +1652,58 @@ export function App() {
         lessonAttendance: data.lessonAttendance.filter((r) => linkedStudentIds.includes(r.studentId)),
         messages: scopedMessages,
       }
-    : assignedHomeroom
+    : isStrictTahfizRole || isStrictUmmiRole
       ? {
           ...data,
           students: scopedStudents,
-          attendanceRecords: data.attendanceRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          tahfizRecords: data.tahfizRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          ummiRecords: data.ummiRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          diniyahRecords: data.diniyahRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          grades: data.grades.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          dailyReports: data.dailyReports.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          incidents: data.incidents.filter((r) => scopedStudentIdSet.has(r.studentId)),
-          journals: data.journals.filter(
-            (j) =>
-              !j.className ||
-              j.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+          programGroups: activeProgramGroups,
+          tahfizRecords: isStrictTahfizRole
+            ? data.tahfizRecords.filter(
+                (r) =>
+                  scopedStudentIdSet.has(r.studentId) ||
+                  activeProgramGroupNames.has((r.groupName || '').trim().toLowerCase()),
+              )
+            : data.tahfizRecords,
+          ummiRecords: isStrictUmmiRole
+            ? data.ummiRecords.filter(
+                (r) =>
+                  scopedStudentIdSet.has(r.studentId) ||
+                  activeProgramGroupNames.has((r.groupName || '').trim().toLowerCase()),
+              )
+            : data.ummiRecords,
+          lessonAttendance: data.lessonAttendance.filter(
+            (r) =>
+              scopedStudentIdSet.has(r.studentId) ||
+              activeProgramGroupNames.has((r.subjectOrGroup || '').trim().toLowerCase()),
           ),
-          lessonSchedules: data.lessonSchedules.filter(
-            (ls) => ls.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
-          ),
-          lessonAttendance: data.lessonAttendance.filter((r) => scopedStudentIdSet.has(r.studentId)),
           messages: scopedMessages,
         }
-      : {
-          ...data,
-          messages: scopedMessages,
-        };
+      : assignedHomeroom
+        ? {
+            ...data,
+            students: scopedStudents,
+            attendanceRecords: data.attendanceRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            tahfizRecords: data.tahfizRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            ummiRecords: data.ummiRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            diniyahRecords: data.diniyahRecords.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            grades: data.grades.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            dailyReports: data.dailyReports.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            incidents: data.incidents.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            journals: data.journals.filter(
+              (j) =>
+                !j.className ||
+                j.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+            ),
+            lessonSchedules: data.lessonSchedules.filter(
+              (ls) => ls.className.toLowerCase() === assignedHomeroom.name.toLowerCase(),
+            ),
+            lessonAttendance: data.lessonAttendance.filter((r) => scopedStudentIdSet.has(r.studentId)),
+            messages: scopedMessages,
+          }
+        : {
+            ...data,
+            messages: scopedMessages,
+          };
 
   const renderView = () => {
     if (isLoadingData && data.students.length === 0 && !data.settings.id) {
@@ -1642,13 +1723,18 @@ export function App() {
           <DashboardView
             role={activeRole}
             userName={actorName}
+            teacherId={activeTeacherId}
             teacherClassName={assignedHomeroom?.name}
-            assignedSubjects={profile?.assignedSubjects}
+            assignedSubjects={effectiveAssignedSubjects}
             isAdmin={isAdmin}
             data={scopedData}
             lessonSchedules={scopedData.lessonSchedules}
             sessionAttendance={scopedData.lessonAttendance}
-            programGroups={data.programGroups}
+            programGroups={
+              isStrictTahfizRole || isStrictUmmiRole
+                ? activeProgramGroups
+                : data.programGroups
+            }
             teacherAssignments={data.teacherAssignments}
             classes={data.classes}
             onNavigate={setActiveModule}
@@ -1672,7 +1758,13 @@ export function App() {
           />
         );
       case 'parent_portal':
-        return <ParentPortalView data={scopedData} onNavigate={setActiveModule} />;
+        return (
+          <ParentPortalView
+            data={scopedData}
+            schoolLogoUrl={effectiveSchoolLogo}
+            onNavigate={setActiveModule}
+          />
+        );
       case 'students':
         return (
           <StudentsView
@@ -1859,36 +1951,63 @@ export function App() {
               const prev = dataRef.current;
               const nowIso = new Date().toISOString();
               const cleanGroup: ProgramGroup = { ...group, ownerId, updatedAt: nowIso };
-              const exists = prev.programGroups.some((g) => g.id === group.id);
+              const previousGroup = prev.programGroups.find((g) => g.id === group.id) ?? null;
+              const exists = Boolean(previousGroup);
               const nextGroups = exists
                 ? prev.programGroups.map((g) => (g.id === group.id ? cleanGroup : g))
                 : [cleanGroup, ...prev.programGroups];
               const idSet = new Set(group.studentIds);
               // Keep Student.tahfizGroup / ummiGroup synced with Manajemen Akademik group membership
+              // (also clear old group name if the group was renamed)
+              const oldName = previousGroup?.name?.trim();
               const updatedStudents = prev.students.map((s) => {
                 if (group.program === 'Tahfiz') {
                   if (idSet.has(s.id)) return { ...s, tahfizGroup: group.name, updatedAt: nowIso };
-                  if (s.tahfizGroup === group.name) return { ...s, tahfizGroup: '', updatedAt: nowIso };
+                  if (s.tahfizGroup === group.name || (oldName && oldName !== group.name && s.tahfizGroup === oldName)) {
+                    return { ...s, tahfizGroup: '', updatedAt: nowIso };
+                  }
                 } else {
                   if (idSet.has(s.id)) return { ...s, ummiGroup: group.name, updatedAt: nowIso };
-                  if (s.ummiGroup === group.name) return { ...s, ummiGroup: '', updatedAt: nowIso };
+                  if (s.ummiGroup === group.name || (oldName && oldName !== group.name && s.ummiGroup === oldName)) {
+                    return { ...s, ummiGroup: '', updatedAt: nowIso };
+                  }
                 }
                 return s;
               });
+
+              // Auto-sync teacher role in Penugasan Guru & Manajemen Akun Guru
+              const asgSync = ensureTeacherRoleForProgramGroup({
+                group: cleanGroup,
+                assignments: prev.teacherAssignments,
+                academicYear: prev.settings.activeAcademicYear,
+                semester: prev.settings.activeSemester,
+                ownerId,
+                nowIso,
+              });
+              const userSync = asgSync.changed
+                ? syncTeacherAssignmentsToManagedUsers(
+                    asgSync.assignments,
+                    prev.teachers,
+                    prev.managedUsers,
+                    prev.dutySchedules,
+                  )
+                : { users: prev.managedUsers, changedCount: 0, changedUsers: [] as ManagedUser[] };
+
               commitSnapshot({
                 ...prev,
                 programGroups: nextGroups,
                 students: updatedStudents,
+                teacherAssignments: asgSync.assignments,
+                managedUsers: userSync.users,
                 auditLogs: appendLocalAudit(
                   prev,
                   'UPSERT_PROGRAM_GROUP',
                   'programGroups',
-                  `${group.program} "${group.name}" — ${group.teacherName} (${group.studentIds.length} siswa)`,
+                  `${group.program} "${group.name}" — ${group.teacherName} (${group.studentIds.length} siswa)${
+                    asgSync.changed ? ' · sinkron penugasan guru' : ''
+                  }`,
                 ),
               });
-              if (!demoMode) {
-                await saveOwnedDoc('programGroups', cleanGroup.id, cleanGroup as unknown as Record<string, unknown>, ownerId);
-              }
             }}
             onSaveTeacherAssignment={async (assignment: TeacherAssignment) => {
               const prev = dataRef.current;
@@ -2137,7 +2256,27 @@ export function App() {
                 col === 'teacherAssignments'
                   ? dataRef.current.teacherAssignments.find((a) => a.id === id) ?? null
                   : null;
+              const deletedGroup =
+                col === 'programGroups'
+                  ? dataRef.current.programGroups.find((g) => g.id === id) ?? null
+                  : null;
               await deleteGeneric(col, id);
+              if (col === 'programGroups' && deletedGroup) {
+                const cur = dataRef.current;
+                const cleaned = clearDeletedProgramGroupFromStudents(cur.students, deletedGroup);
+                if (cleaned.changedStudents.length > 0) {
+                  commitSnapshot({
+                    ...cur,
+                    students: cleaned.students,
+                    auditLogs: appendLocalAudit(
+                      cur,
+                      'CLEAR_DELETED_GROUP_STUDENTS',
+                      'programGroups',
+                      `Membersihkan referensi ${deletedGroup.program} "${deletedGroup.name}" pada ${cleaned.changedStudents.length} siswa.`,
+                    ),
+                  });
+                }
+              }
               if (col === 'classes') {
                 const cur = dataRef.current;
                 const asgSync = syncAssignmentFromClassHomeroom({
@@ -2311,6 +2450,12 @@ export function App() {
             students={scopedData.students}
             records={scopedData.tahfizRecords}
             sessionAttendance={scopedData.lessonAttendance}
+            assignedGroups={isStrictTahfizRole ? assignedTahfizGroups : undefined}
+            strictEmptyMessage={
+              isStrictTahfizRole
+                ? 'Belum ada halaqah Tahfiz yang ditugaskan kepada Anda. Hubungi Administrator untuk mengatur Kelompok Halaqah.'
+                : undefined
+            }
             teacherName={actorName}
             readOnly={readOnlyForParent}
             isAdmin={isAdmin}
@@ -2327,6 +2472,12 @@ export function App() {
             students={scopedData.students}
             records={scopedData.ummiRecords}
             sessionAttendance={scopedData.lessonAttendance}
+            assignedGroups={isStrictUmmiRole ? assignedUmmiGroups : undefined}
+            strictEmptyMessage={
+              isStrictUmmiRole
+                ? 'Belum ada kelompok Metode Ummi yang ditugaskan kepada Anda. Hubungi Administrator untuk mengatur Kelompok Ummi.'
+                : undefined
+            }
             teacherName={actorName}
             readOnly={readOnlyForParent}
             isAdmin={isAdmin}
@@ -2384,7 +2535,7 @@ export function App() {
             teacherName={actorName}
             readOnly={readOnlyForParent}
             isAdmin={isAdmin}
-            assignedSubjects={isStrictMapelOnly ? profile?.assignedSubjects : undefined}
+            assignedSubjects={isStrictMapelOnly ? effectiveAssignedSubjects : undefined}
             hideHomeroomTabs={isStrictMapelOnly}
             onSaveGradeWeights={async (nextWeights: GradeWeights, clsKey?: string) => {
               const prev = dataRef.current;
@@ -2815,7 +2966,7 @@ export function App() {
 
             {/* Right: Role Switcher, Install, Notifications, Logout */}
             <div className="flex items-center gap-2 shrink-0">
-              {profile && profile.roles.length > 1 && (
+              {profile && Array.isArray(profile.roles) && profile.roles.length > 1 && (
                 <select
                   aria-label="Ganti peran aktif"
                   value={activeRole}

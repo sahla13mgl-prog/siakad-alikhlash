@@ -24,6 +24,8 @@ import {
   buildClassScheduleMatrix,
   findDuplicateProgramStudents,
   getAvailableStudentsForProgramGroup,
+  matchesTeacherName,
+  resolveDefaultTeacherForScheduleSubject,
 } from '../utils/academic';
 import {
   buildWhatsAppCredentialsMessage,
@@ -1072,7 +1074,29 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                             ))}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#546E7A]">{a.targetName}</td>
+                        <td className="px-4 py-3 text-xs text-[#546E7A]">
+                          <div>{a.targetName}</div>
+                          {(() => {
+                            const linkedHalaqah = programGroups.filter(
+                              (g) =>
+                                (a.teacherId && g.teacherId && g.teacherId === a.teacherId) ||
+                                matchesTeacherName(g.teacherName, a.teacherName),
+                            );
+                            if (linkedHalaqah.length === 0) return null;
+                            return (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {linkedHalaqah.map((g) => (
+                                  <span
+                                    key={g.id}
+                                    className="rounded border border-[#CFD8DC] bg-[#F5F7FA] px-1.5 py-0.5 text-[10px] font-medium text-[#37474F]"
+                                  >
+                                    {g.program}: {g.name} ({g.studentIds.length} siswa)
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                        </td>
                         {!readOnly && (
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           <button
@@ -1696,12 +1720,37 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                   className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-sm"
                 >
                   <option value="">-- Pilih Guru Pengampu --</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
+                  {(() => {
+                    const targetRole: TeacherAccessType =
+                      activeProgram === 'Tahfiz' ? 'guru_tahfiz' : 'guru_ummi';
+                    const hasRole = (t: Teacher) =>
+                      assignments.some(
+                        (a) =>
+                          a.active !== false &&
+                          ((a.teacherId && a.teacherId === t.id) ||
+                            matchesTeacherName(a.teacherName, t.name)) &&
+                          (a.roleType === targetRole ||
+                            Boolean(a.selectedRoles?.includes(targetRole))),
+                      );
+                    const sortedTeachers = [...teachers].sort((a, b) => {
+                      const ha = hasRole(a) ? 0 : 1;
+                      const hb = hasRole(b) ? 0 : 1;
+                      if (ha !== hb) return ha - hb;
+                      return a.name.localeCompare(b.name);
+                    });
+                    return sortedTeachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                        {hasRole(t) ? ` — (${activeProgram} Aktif)` : ''}
+                      </option>
+                    ));
+                  })()}
                 </select>
+                <p className="mt-1 text-[10px] text-[#78909C]">
+                  Guru pengampu otomatis terhubung dengan akses{' '}
+                  <strong>{activeProgram === 'Tahfiz' ? 'Guru Tahfiz' : 'Guru Metode Ummi'}</strong>{' '}
+                  dan hanya melihat halaqahnya di meja harian.
+                </p>
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -2139,8 +2188,10 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                   </select>
                 </div>
                 <div className="text-[11px] text-[#546E7A] max-w-md pt-1">
-                  Ubah mata pelajaran langsung di dalam tabel per kelas untuk hari{' '}
-                  <strong>Senin–Jumat</strong>. Perubahan tersimpan otomatis setiap sel dipilih.
+                  Pilih mata pelajaran &amp; guru pengampu langsung per sel untuk hari{' '}
+                  <strong>Senin–Jumat</strong>. Guru terisi otomatis dari{' '}
+                  <strong>Penugasan Guru</strong> / <strong>Halaqah</strong> dan langsung aktif di
+                  Meja Kerja Guru Harian.
                 </div>
               </div>
               <button
@@ -2194,6 +2245,7 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                           <td className="px-2.5 py-2.5 border-r border-[#CFD8DC] bg-[#F5F7FA]/60">
                             <div className="space-y-1.5">
                               <input
+                                key={`${currentClass.id}-${row.slotKey}-start`}
                                 type="time"
                                 defaultValue={row.startTime}
                                 aria-label={`Jam mulai ${row.startTime}`}
@@ -2210,6 +2262,7 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                                 className="w-full rounded border border-[#CFD8DC] bg-white px-1.5 py-1 font-mono text-[11px]"
                               />
                               <input
+                                key={`${currentClass.id}-${row.slotKey}-end`}
                                 type="time"
                                 defaultValue={row.endTime}
                                 aria-label={`Jam selesai ${row.endTime}`}
@@ -2233,35 +2286,82 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                             const isTahfizOrUmmi =
                               cell?.subjectName === "Tahfiz Al-Qur'an" ||
                               cell?.subjectName === 'Metode Ummi';
+                            const isBreak = /\b(istirahat|ishoma|break)\b/i.test(cell?.subjectName || '');
                             return (
                               <td
                                 key={day}
-                                className={`px-2 py-2.5 align-middle border-r border-[#CFD8DC] ${
+                                className={`px-2 py-2.5 align-top border-r border-[#CFD8DC] ${
                                   isTahfizOrUmmi ? 'bg-[#ECEFF1]/40' : ''
                                 } ${savingCellKey === cellKey ? 'opacity-60' : ''}`}
                               >
-                                <select
-                                  aria-label={`Mapel ${day} ${row.startTime}`}
-                                  value={cell?.subjectName ?? ''}
-                                  onChange={(e) =>
-                                    void handleCellChange(
-                                      row.startTime,
-                                      row.endTime,
-                                      day,
-                                      e.target.value,
-                                      e.target.value ? (cell?.teacherName ?? '') : '',
-                                      cell,
-                                    )
-                                  }
-                                  className="w-full rounded border border-[#CFD8DC] bg-white px-2 py-1.5 text-xs font-medium text-[#263238]"
-                                >
-                                  <option value="">— Kosong —</option>
-                                  {scheduleSubjectOptions.map((subj) => (
-                                    <option key={subj} value={subj}>
-                                      {subj}
-                                    </option>
-                                  ))}
-                                </select>
+                                <div className="space-y-1.5">
+                                  <select
+                                    aria-label={`Mapel ${day} ${row.startTime}`}
+                                    value={cell?.subjectName ?? ''}
+                                    onChange={(e) => {
+                                      const nextSubj = e.target.value;
+                                      const autoTeacher = nextSubj
+                                        ? resolveDefaultTeacherForScheduleSubject({
+                                            subjectName: nextSubj,
+                                            className: currentClass.name,
+                                            assignments,
+                                            programGroups,
+                                            classes,
+                                          })
+                                        : '';
+                                      void handleCellChange(
+                                        row.startTime,
+                                        row.endTime,
+                                        day,
+                                        nextSubj,
+                                        nextSubj ? autoTeacher || cell?.teacherName || '' : '',
+                                        cell,
+                                      );
+                                    }}
+                                    className="w-full rounded border border-[#CFD8DC] bg-white px-2 py-1.5 text-xs font-medium text-[#263238]"
+                                  >
+                                    <option value="">— Kosong —</option>
+                                    {scheduleSubjectOptions.map((subj) => (
+                                      <option key={subj} value={subj}>
+                                        {subj}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {cell?.subjectName && !isBreak && (
+                                    <select
+                                      aria-label={`Guru ${day} ${row.startTime}`}
+                                      value={cell.teacherName || ''}
+                                      onChange={(e) =>
+                                        void handleCellChange(
+                                          row.startTime,
+                                          row.endTime,
+                                          day,
+                                          cell.subjectName,
+                                          e.target.value,
+                                          cell,
+                                        )
+                                      }
+                                      className={`w-full rounded border px-1.5 py-1 text-[10px] ${
+                                        cell.teacherName
+                                          ? 'border-[#CFD8DC] bg-[#F5F7FA] text-[#37474F]'
+                                          : 'border-[#FFB74D] bg-[#FFF8E1] text-[#E65100]'
+                                      }`}
+                                    >
+                                      <option value="">Pilih guru...</option>
+                                      {teachers.map((t) => (
+                                        <option key={t.id} value={t.name}>
+                                          {t.name}
+                                        </option>
+                                      ))}
+                                      {cell.teacherName &&
+                                        !teachers.some((t) => t.name === cell.teacherName) && (
+                                          <option value={cell.teacherName}>
+                                            {cell.teacherName}
+                                          </option>
+                                        )}
+                                    </select>
+                                  )}
+                                </div>
                               </td>
                             );
                           })}

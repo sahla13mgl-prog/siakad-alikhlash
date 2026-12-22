@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type {
+  ProgramGroup,
   ProgramSessionAttendance,
   Student,
   TahfizActivityType,
@@ -28,6 +29,8 @@ interface TahfizViewProps {
   students: Student[];
   records: TahfizRecord[];
   sessionAttendance?: ProgramSessionAttendance[];
+  assignedGroups?: ProgramGroup[];
+  strictEmptyMessage?: string;
   teacherName: string;
   readOnly?: boolean;
   isAdmin?: boolean;
@@ -58,6 +61,8 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
   students,
   records,
   sessionAttendance = [],
+  assignedGroups,
+  strictEmptyMessage,
   teacherName,
   readOnly = false,
   isAdmin = false,
@@ -99,18 +104,24 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
 
   const groups = useMemo(
     () =>
-      Array.from(
-        new Set(students.map((s) => s.tahfizGroup || 'Halaqah Umum').filter(Boolean)),
-      ),
-    [students],
+      assignedGroups
+        ? assignedGroups.map((g) => g.name).filter(Boolean)
+        : Array.from(
+            new Set(students.map((s) => s.tahfizGroup || 'Halaqah Umum').filter(Boolean)),
+          ),
+    [assignedGroups, students],
   );
 
   const attendanceStudents = useMemo(
     () =>
       selectedGroup === 'ALL'
         ? students
-        : students.filter((s) => (s.tahfizGroup || 'Halaqah Umum') === selectedGroup),
-    [students, selectedGroup],
+        : students.filter((s) => {
+            const grpMatch = assignedGroups?.find((g) => g.name === selectedGroup);
+            if (grpMatch) return grpMatch.studentIds.includes(s.id) || s.tahfizGroup === selectedGroup;
+            return (s.tahfizGroup || 'Halaqah Umum') === selectedGroup;
+          }),
+    [students, selectedGroup, assignedGroups],
   );
 
   const resetForm = () => {
@@ -231,6 +242,12 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
           Total {records.length} setoran · {murajaahCount} murajaah · {repeatCount} mengulang
         </div>
       </div>
+
+      {strictEmptyMessage && students.length === 0 && (
+        <div className="rounded-xl border border-dashed border-[#FFB74D] bg-[#FFF8E1] p-6 text-center text-xs text-[#5D4037]">
+          {strictEmptyMessage}
+        </div>
+      )}
 
       {!readOnly && (
         <div className="inline-flex rounded-lg bg-[#ECEFF1] p-1 gap-1">

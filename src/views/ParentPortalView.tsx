@@ -14,6 +14,7 @@ import type { SchoolSnapshot } from '../lib/schoolStore';
 import { computeTahfizAverage, mapScoreToLetterGrade } from '../utils/academic';
 import { matchStudentsForPortal } from '../utils/schoolUtils';
 import type { ModuleKey } from '../types';
+import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jpg';
 
 type PeriodFilter = 'harian' | 'bulanan' | 'semester' | 'tahunan';
 
@@ -26,6 +27,7 @@ const PERIOD_LABELS: Record<PeriodFilter, string> = {
 
 interface ParentPortalViewProps {
   data: SchoolSnapshot;
+  schoolLogoUrl?: string;
   onNavigate: (module: ModuleKey) => void;
 }
 
@@ -43,7 +45,8 @@ function matchesPeriod(dateStr: string, period: PeriodFilter, today: string): bo
   return currentMonth <= 6 ? month <= 6 : month >= 7;
 }
 
-export const ParentPortalView: React.FC<ParentPortalViewProps> = ({ data, onNavigate }) => {
+export const ParentPortalView: React.FC<ParentPortalViewProps> = ({ data, schoolLogoUrl, onNavigate }) => {
+  const effectiveLogo = schoolLogoUrl || data.settings.schoolLogoUrl || schoolCrestLogo;
   const [selectedId, setSelectedId] = useState<string>(
     data.students.length === 1 ? data.students[0].id : '',
   );
@@ -114,12 +117,20 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({ data, onNavi
   if (!student || !scopedData) {
     return (
       <div className="space-y-5">
-        <div>
-          <h1 className="text-xl font-semibold text-[#263238]">Portal Siswa / Orang Tua</h1>
-          <p className="text-xs text-[#78909C]">
-            Cari siswa berdasarkan <strong>Nama</strong>, <strong>NISN</strong>, atau{' '}
-            <strong>Kelas</strong>. Pencarian kelas akan menampilkan seluruh siswa satu kelas.
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src={effectiveLogo}
+            alt={`Logo ${data.settings.schoolName}`}
+            referrerPolicy="no-referrer"
+            className="h-11 w-11 rounded-xl border border-[#CFD8DC] bg-white object-cover p-0.5 shrink-0"
+          />
+          <div>
+            <h1 className="text-xl font-semibold text-[#263238]">Portal Siswa / Orang Tua</h1>
+            <p className="text-xs text-[#78909C]">
+              Cari siswa berdasarkan <strong>Nama</strong>, <strong>NISN</strong>, atau{' '}
+              <strong>Kelas</strong>. Pencarian kelas akan menampilkan seluruh siswa satu kelas.
+            </p>
+          </div>
         </div>
         <div className="rounded-xl border border-[#CFD8DC] bg-white p-5 space-y-4">
           <div className="relative">
@@ -216,12 +227,20 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({ data, onNavi
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-[#263238]">Portal Orang Tua / Wali Murid</h1>
-          <p className="text-xs text-[#78909C]">
-            Laporan perkembangan khusus untuk ananda ({student.name}) ·{' '}
-            {/^kelas\s/i.test(student.className) ? student.className : `Kelas ${student.className}`}.
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src={effectiveLogo}
+            alt={`Logo ${data.settings.schoolName}`}
+            referrerPolicy="no-referrer"
+            className="h-11 w-11 rounded-xl border border-[#CFD8DC] bg-white object-cover p-0.5 shrink-0"
+          />
+          <div>
+            <h1 className="text-xl font-semibold text-[#263238]">Portal Orang Tua / Wali Murid</h1>
+            <p className="text-xs text-[#78909C]">
+              Laporan perkembangan khusus untuk ananda ({student.name}) ·{' '}
+              {/^kelas\s/i.test(student.className) ? student.className : `Kelas ${student.className}`}.
+            </p>
+          </div>
         </div>
 
         {/* Period Filter Tabs */}

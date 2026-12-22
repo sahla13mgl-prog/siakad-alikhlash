@@ -95,15 +95,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       onNotify('File logo harus berupa gambar (PNG, JPG, WEBP, atau SVG).', 'error');
       return;
     }
-    if (file.size > 1.5 * 1024 * 1024) {
-      onNotify('Ukuran logo maksimal 1,5 MB agar penyimpanan tetap cepat.', 'error');
+    if (file.size > 4 * 1024 * 1024) {
+      onNotify('Ukuran logo maksimal 4 MB.', 'error');
       return;
     }
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      onNotify('Gagal membaca file logo. Silakan coba gambar lain.', 'error');
+    };
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setForm((prev) => ({ ...prev, schoolLogoUrl: reader.result as string }));
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) return;
+
+      // Keep clean small SVG vectors directly (stays well under Firestore 1MB limit)
+      if (file.type === 'image/svg+xml' && rawDataUrl.length < 300_000) {
+        setForm((prev) => ({ ...prev, schoolLogoUrl: rawDataUrl }));
+        onNotify('Logo berhasil dimuat. Klik "Simpan Identitas Sekolah" untuk menerapkan ke seluruh akun.', 'info');
+        return;
       }
+
+      // Downscale raster logos to max 512px so Firestore 1MB & localStorage never fail silently
+      const img = new Image();
+      img.onerror = () => {
+        if (rawDataUrl.length < 500_000) {
+          setForm((prev) => ({ ...prev, schoolLogoUrl: rawDataUrl }));
+          onNotify('Logo berhasil dimuat. Klik "Simpan Identitas Sekolah" untuk menerapkan.', 'info');
+        } else {
+          onNotify('File logo gagal diproses. Gunakan PNG, JPG, atau WEBP yang lebih kecil.', 'error');
+        }
+      };
+      img.onload = () => {
+        const maxDim = 512;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setForm((prev) => ({ ...prev, schoolLogoUrl: rawDataUrl }));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        let compressed = canvas.toDataURL('image/png');
+        if (compressed.length > 350_000) {
+          compressed = canvas.toDataURL('image/webp', 0.85);
+        }
+        if (compressed.length > 450_000) {
+          compressed = canvas.toDataURL('image/jpeg', 0.82);
+        }
+        setForm((prev) => ({ ...prev, schoolLogoUrl: compressed }));
+        onNotify('Logo berhasil dioptimalkan. Klik "Simpan Identitas Sekolah" untuk menerapkan ke seluruh akun.', 'info');
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };

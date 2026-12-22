@@ -58,15 +58,11 @@ export function getTeacherDutyDays(
   teacherName: string,
   dutySchedules: DutyScheduleItem[],
 ): DayOfWeek[] {
-  const needle = normalizeTeacherName(teacherName);
-  if (!needle) return [];
-  const firstToken = needle.split(' ')[0];
+  if (!normalizeTeacherName(teacherName)) return [];
   const daySet = new Set<DayOfWeek>();
   dutySchedules.forEach((d) => {
     if (!d.active) return;
-    const tNorm = normalizeTeacherName(d.teacherName);
-    if (!tNorm) return;
-    if (tNorm === needle || tNorm.includes(needle) || needle.includes(tNorm) || (firstToken.length >= 3 && tNorm.includes(firstToken))) {
+    if (matchesTeacherName(d.teacherName, teacherName)) {
       d.days.forEach((day) => daySet.add(day));
     }
   });
@@ -140,16 +136,13 @@ export function getHomeroomClassForTeacher(
   classes: ClassRoom[],
   assignments: TeacherAssignment[] = [],
 ): ClassRoom | null {
-  const needle = normalizeTeacherName(teacherName);
-  if (!needle) return null;
-  const firstToken = needle.split(' ')[0];
+  if (!normalizeTeacherName(teacherName)) return null;
   const byAssignment = assignments.find((a) => {
     if (!a.active) return false;
     const isHomeroomRole =
       a.roleType === 'guru_kelas' || Boolean(a.selectedRoles?.includes('guru_umum'));
     if (!isHomeroomRole) return false;
-    const aNorm = normalizeTeacherName(a.teacherName);
-    return Boolean(aNorm && (aNorm === needle || aNorm.includes(firstToken) || needle.includes(aNorm.split(' ')[0])));
+    return matchesTeacherName(a.teacherName, teacherName);
   });
   if (byAssignment) {
     const targetId = byAssignment.homeroomClassId || '';
@@ -162,10 +155,7 @@ export function getHomeroomClassForTeacher(
     );
     if (matched) return matched;
   }
-  const byHomeroom = classes.find((c) => {
-    const ht = normalizeTeacherName(c.homeroomTeacher);
-    return ht && (ht.includes(needle) || needle.includes(ht));
-  });
+  const byHomeroom = classes.find((c) => matchesTeacherName(c.homeroomTeacher, teacherName));
   return byHomeroom ?? null;
 }
 
@@ -708,18 +698,28 @@ export function getTeacherProgramGroups(
   teacherName: string,
   programGroups: ProgramGroup[],
   program: 'Tahfiz' | 'Ummi',
+  options?: { strict?: boolean; teacherId?: string },
 ): ProgramGroup[] {
   const matching = programGroups.filter((g) => g.program === program);
+  const strict = Boolean(options?.strict);
+  const teacherId = (options?.teacherId || '').trim();
   const needle = normalizeTeacherName(teacherName);
-  if (!needle) return matching;
-  const firstToken = needle.split(' ')[0];
-  const mine = matching.filter((g) => {
-    const gNorm = normalizeTeacherName(g.teacherName);
-    return Boolean(
-      gNorm && (gNorm === needle || gNorm.includes(firstToken) || needle.includes(gNorm.split(' ')[0])),
-    );
-  });
-  return mine.length > 0 ? mine : matching;
+
+  if (!teacherId && !needle) {
+    return strict ? [] : matching;
+  }
+
+  const byId = teacherId
+    ? matching.filter((g) => (g.teacherId || '').trim() === teacherId)
+    : [];
+  if (byId.length > 0) return byId;
+
+  const mine = needle
+    ? matching.filter((g) => matchesTeacherName(g.teacherName, teacherName))
+    : [];
+  if (mine.length > 0) return mine;
+
+  return strict ? [] : matching;
 }
 
 export function getTeacherDiniyahClasses(
@@ -728,31 +728,36 @@ export function getTeacherDiniyahClasses(
   assignments: TeacherAssignment[],
   schedules: LessonScheduleItem[],
   day: DayOfWeek = getIndonesianDayName(),
+  options?: { teacherId?: string; strict?: boolean },
 ): string[] {
-  const needle = normalizeTeacherName(teacherName);
-  const firstToken = needle.split(' ')[0] || '';
-  const matchTeacher = (candidate: string) => {
-    if (!needle) return false;
-    const cNorm = normalizeTeacherName(candidate);
-    return Boolean(cNorm && (cNorm === needle || cNorm.includes(firstToken) || needle.includes(cNorm.split(' ')[0])));
+  const teacherId = (options?.teacherId || '').trim();
+  const matchTeacher = (candidateName: string, candidateId?: string) => {
+    if (teacherId && candidateId && candidateId.trim() === teacherId) return true;
+    return matchesTeacherName(candidateName, teacherName);
   };
 
   const result = new Set<string>();
   // Active day schedules first
   schedules.forEach((sch) => {
-    if (sch.day === day && (!needle || matchTeacher(sch.teacherName)) && sch.className) {
+    if (
+      (day === undefined || sch.day === day) &&
+      !isBreakScheduleItem(sch.subjectName) &&
+      isDiniyahSubjectName(sch.subjectName) &&
+      matchTeacher(sch.teacherName) &&
+      sch.className
+    ) {
       result.add(sch.className);
     }
   });
   // Assigned classes for Diniyah teacher
   assignments.forEach((asg) => {
-    if (!asg.active) return;
-    if (matchTeacher(asg.teacherName) && asg.assignedClasses?.length) {
+    if (asg.active === false) return;
+    if (matchTeacher(asg.teacherName, asg.teacherId) && asg.assignedClasses?.length) {
       asg.assignedClasses.forEach((cls) => result.add(cls));
     }
   });
   if (result.size > 0) return Array.from(result);
-  return classes.map((c) => c.name);
+  return options?.strict ? [] : classes.map((c) => c.name);
 }
 
 export function formatDueDateTime(dueDate?: string): string {
@@ -765,15 +770,28 @@ export function formatDueDateTime(dueDate?: string): string {
   return trimmed;
 }
 
+/**
+ * Matches two teacher names robustly while avoiding false positives when two
+ * teachers share only a common first name (e.g., "Ahmad Fauzi" vs "Ahmad Hidayat").
+ */
 export function matchesTeacherName(a: string, b: string): boolean {
   const normA = normalizeTeacherName(a);
   const normB = normalizeTeacherName(b);
   if (!normA || !normB) return false;
-  return (
-    normA === normB ||
-    normA.includes(normB.split(' ')[0]) ||
-    normB.includes(normA.split(' ')[0])
-  );
+  if (normA === normB) return true;
+
+  const tokensA = normA.split(' ').filter(Boolean);
+  const tokensB = normB.split(' ').filter(Boolean);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+  // Single-word query (e.g. "Salman", "Fatimah", "Bilal") matches full name containing that token
+  if (tokensA.length === 1) return tokensB.includes(tokensA[0]);
+  if (tokensB.length === 1) return tokensA.includes(tokensB[0]);
+
+  // Multi-word comparison: shorter token set must ALL appear in longer token set
+  const shorter = tokensA.length <= tokensB.length ? tokensA : tokensB;
+  const longerSet = new Set(tokensA.length <= tokensB.length ? tokensB : tokensA);
+  return shorter.every((tok) => longerSet.has(tok));
 }
 
 /**
@@ -803,22 +821,130 @@ export function isDiniyahSubjectName(subjectName: string): boolean {
   return ALL_DINIYAH_KEYWORDS.some((kw) => lower.includes(kw));
 }
 
+export function isTahfizSubjectName(subjectName: string): boolean {
+  return (subjectName || '').trim().toLowerCase().includes('tahfiz');
+}
+
+export function isUmmiSubjectName(subjectName: string): boolean {
+  return (subjectName || '').trim().toLowerCase().includes('ummi');
+}
+
+/**
+ * Resolves live assigned subjects for a teacher directly from TeacherAssignments
+ * (fallback to account assignedSubjects if no active assignment lists subjects).
+ */
+export function resolveLiveTeacherSubjects(params: {
+  teacherId?: string;
+  teacherName: string;
+  assignments: TeacherAssignment[];
+  fallbackSubjects?: string[];
+}): string[] {
+  const { teacherId, teacherName, assignments, fallbackSubjects = [] } = params;
+  const tid = (teacherId || '').trim();
+  const subjects = new Set<string>();
+  assignments.forEach((asg) => {
+    if (asg.active === false) return;
+    const isMatch =
+      (tid && asg.teacherId && asg.teacherId.trim() === tid) ||
+      matchesTeacherName(asg.teacherName, teacherName);
+    if (!isMatch) return;
+    (asg.assignedSubjects || []).forEach((s) => {
+      if (s.trim()) subjects.add(s.trim());
+    });
+  });
+  if (subjects.size > 0) return Array.from(subjects);
+  return fallbackSubjects.filter((s) => s.trim());
+}
+
+/**
+ * Automatically selects the best matching teacher for a Jadwal Pelajaran cell
+ * using Penugasan Guru, Kelompok Halaqah (Tahfiz/Ummi), and Wali Kelas.
+ */
+export function resolveDefaultTeacherForScheduleSubject(params: {
+  subjectName: string;
+  className: string;
+  assignments: TeacherAssignment[];
+  programGroups?: ProgramGroup[];
+  classes?: ClassRoom[];
+}): string {
+  const { subjectName, className, assignments, programGroups = [], classes = [] } = params;
+  const subj = (subjectName || '').trim();
+  if (!subj || isBreakScheduleItem(subj)) return '';
+  const subjLower = subj.toLowerCase();
+  const classLower = (className || '').trim().toLowerCase();
+
+  // 1. Tahfiz / Ummi -> first assigned teacher in matching ProgramGroup
+  if (isTahfizSubjectName(subj)) {
+    const grp = programGroups.find((g) => g.program === 'Tahfiz' && g.teacherName?.trim());
+    if (grp) return grp.teacherName;
+    const asg = assignments.find(
+      (a) =>
+        a.active !== false &&
+        (a.roleType === 'guru_tahfiz' || a.selectedRoles?.includes('guru_tahfiz')),
+    );
+    return asg?.teacherName || '';
+  }
+  if (isUmmiSubjectName(subj)) {
+    const grp = programGroups.find((g) => g.program === 'Ummi' && g.teacherName?.trim());
+    if (grp) return grp.teacherName;
+    const asg = assignments.find(
+      (a) =>
+        a.active !== false &&
+        (a.roleType === 'guru_ummi' || a.selectedRoles?.includes('guru_ummi')),
+    );
+    return asg?.teacherName || '';
+  }
+
+  // 2. Diniyah -> prefer teacher assigned both the subject and class
+  if (isDiniyahSubjectName(subj)) {
+    const exactBoth = assignments.find(
+      (a) =>
+        a.active !== false &&
+        (a.diniyahSubjects || []).some((s) => s.trim().toLowerCase() === subjLower) &&
+        (a.assignedClasses || []).some((c) => c.trim().toLowerCase() === classLower),
+    );
+    if (exactBoth) return exactBoth.teacherName;
+    const bySubject = assignments.find(
+      (a) =>
+        a.active !== false &&
+        (a.diniyahSubjects || []).some((s) => s.trim().toLowerCase() === subjLower),
+    );
+    if (bySubject) return bySubject.teacherName;
+  }
+
+  // 3. Guru Mapel assigned to that exact subject
+  const mapelMatch = assignments.find(
+    (a) =>
+      a.active !== false &&
+      (a.assignedSubjects || []).some((s) => s.trim().toLowerCase() === subjLower),
+  );
+  if (mapelMatch) return mapelMatch.teacherName;
+
+  // 4. Fallback to homeroom teacher for that class
+  const homeroom = classes.find((c) => c.name.trim().toLowerCase() === classLower);
+  if (homeroom?.homeroomTeacher?.trim()) return homeroom.homeroomTeacher;
+
+  return '';
+}
+
 /**
  * Strictly filters lesson schedules for the active teacher's workbench:
  * - ALWAYS excludes "Istirahat" / break slots.
  * - For `guru_kelas` (Wali Kelas): shows all non-break lessons of their homeroom class on the selected day.
  * - For `guru_mapel`: shows only lessons matching their teacherName or assignedSubjects.
  * - For `guru_diniyah`: shows only Diniyah lessons matching their teacherName / assigned classes.
- * - For `guru_tahfiz` / `guru_ummi`: shows only their Tahfiz / Ummi lessons.
+ * - For `guru_tahfiz` / `guru_ummi`: shows only their Tahfiz / Ummi lessons (never unrelated classes).
  */
 export function filterSchedulesForTeacherWorkspace(params: {
   schedules: LessonScheduleItem[];
   role: UserRole;
   teacherName: string;
+  teacherId?: string;
   day: DayOfWeek | 'Semua';
   homeroomClassName?: string;
   assignedSubjects?: string[];
   diniyahClasses?: string[];
+  programGroupClassNames?: string[];
 }): LessonScheduleItem[] {
   const {
     schedules,
@@ -828,10 +954,14 @@ export function filterSchedulesForTeacherWorkspace(params: {
     homeroomClassName,
     assignedSubjects = [],
     diniyahClasses = [],
+    programGroupClassNames = [],
   } = params;
 
   const subjectSet = new Set(assignedSubjects.map((s) => s.trim().toLowerCase()).filter(Boolean));
   const diniyahClassSet = new Set(diniyahClasses.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const halaqahClassSet = new Set(
+    programGroupClassNames.map((c) => c.trim().toLowerCase()).filter(Boolean),
+  );
   const homeLower = (homeroomClassName || '').trim().toLowerCase();
 
   return schedules
@@ -840,32 +970,46 @@ export function filterSchedulesForTeacherWorkspace(params: {
       if (day !== 'Semua' && item.day !== day) return false;
       const itemSubjLower = (item.subjectName || '').trim().toLowerCase();
       const itemClassLower = (item.className || '').trim().toLowerCase();
+      const teacherMatch = Boolean(item.teacherName && matchesTeacherName(item.teacherName, teacherName));
 
       if (role === 'guru_kelas') {
         if (homeLower) return itemClassLower === homeLower;
-        return matchesTeacherName(item.teacherName, teacherName);
+        return teacherMatch;
       }
 
       if (role === 'guru_mapel') {
-        if (item.teacherName && matchesTeacherName(item.teacherName, teacherName)) return true;
-        if (subjectSet.size > 0 && subjectSet.has(itemSubjLower)) return true;
+        if (teacherMatch) return true;
+        if (!item.teacherName?.trim() && subjectSet.size > 0 && subjectSet.has(itemSubjLower)) {
+          return true;
+        }
         return false;
       }
 
       if (role === 'guru_diniyah') {
-        const isDiniyah = isDiniyahSubjectName(item.subjectName);
-        if (!isDiniyah) return false;
-        if (item.teacherName && matchesTeacherName(item.teacherName, teacherName)) return true;
-        if (diniyahClassSet.size > 0) return diniyahClassSet.has(itemClassLower);
+        if (!isDiniyahSubjectName(item.subjectName)) return false;
+        if (teacherMatch) return true;
+        if (!item.teacherName?.trim() && diniyahClassSet.size > 0) {
+          return diniyahClassSet.has(itemClassLower);
+        }
         return false;
       }
 
       if (role === 'guru_tahfiz') {
-        return itemSubjLower.includes('tahfiz') || matchesTeacherName(item.teacherName, teacherName);
+        if (!isTahfizSubjectName(item.subjectName)) return false;
+        if (teacherMatch) return true;
+        if (!item.teacherName?.trim() && halaqahClassSet.size > 0) {
+          return halaqahClassSet.has(itemClassLower);
+        }
+        return false;
       }
 
       if (role === 'guru_ummi') {
-        return itemSubjLower.includes('ummi') || matchesTeacherName(item.teacherName, teacherName);
+        if (!isUmmiSubjectName(item.subjectName)) return false;
+        if (teacherMatch) return true;
+        if (!item.teacherName?.trim() && halaqahClassSet.size > 0) {
+          return halaqahClassSet.has(itemClassLower);
+        }
+        return false;
       }
 
       return true;

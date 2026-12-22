@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type {
+  ProgramGroup,
   ProgramSessionAttendance,
   Student,
   UmmiRecord,
@@ -16,6 +17,8 @@ interface UmmiViewProps {
   students: Student[];
   records: UmmiRecord[];
   sessionAttendance?: ProgramSessionAttendance[];
+  assignedGroups?: ProgramGroup[];
+  strictEmptyMessage?: string;
   teacherName: string;
   readOnly?: boolean;
   isAdmin?: boolean;
@@ -33,6 +36,8 @@ export const UmmiView: React.FC<UmmiViewProps> = ({
   students,
   records,
   sessionAttendance = [],
+  assignedGroups,
+  strictEmptyMessage,
   teacherName,
   readOnly = false,
   isAdmin = false,
@@ -57,16 +62,23 @@ export const UmmiView: React.FC<UmmiViewProps> = ({
   const [deleting, setDeleting] = useState<UmmiRecord | null>(null);
 
   const groups = useMemo(
-    () => Array.from(new Set(students.map((s) => s.ummiGroup || 'Ummi Umum').filter(Boolean))),
-    [students],
+    () =>
+      assignedGroups
+        ? assignedGroups.map((g) => g.name).filter(Boolean)
+        : Array.from(new Set(students.map((s) => s.ummiGroup || 'Ummi Umum').filter(Boolean))),
+    [assignedGroups, students],
   );
 
   const attendanceStudents = useMemo(
     () =>
       selectedGroup === 'ALL'
         ? students
-        : students.filter((s) => (s.ummiGroup || 'Ummi Umum') === selectedGroup),
-    [students, selectedGroup],
+        : students.filter((s) => {
+            const grpMatch = assignedGroups?.find((g) => g.name === selectedGroup);
+            if (grpMatch) return grpMatch.studentIds.includes(s.id) || s.ummiGroup === selectedGroup;
+            return (s.ummiGroup || 'Ummi Umum') === selectedGroup;
+          }),
+    [students, selectedGroup, assignedGroups],
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,6 +130,12 @@ export const UmmiView: React.FC<UmmiViewProps> = ({
           Metode Ummi.
         </p>
       </div>
+
+      {strictEmptyMessage && students.length === 0 && (
+        <div className="rounded-xl border border-dashed border-[#FFB74D] bg-[#FFF8E1] p-6 text-center text-xs text-[#5D4037]">
+          {strictEmptyMessage}
+        </div>
+      )}
 
       {!readOnly && (
         <div className="inline-flex rounded-lg bg-[#ECEFF1] p-1 gap-1">

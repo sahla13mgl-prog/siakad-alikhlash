@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
@@ -90,6 +90,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [draftTemplate, setDraftTemplate] = useState<ReportCardTemplate>(template);
   const [approvalNote, setApprovalNote] = useState('');
   const [savingApproval, setSavingApproval] = useState(false);
+
+  useEffect(() => {
+    setDraftTemplate(template);
+  }, [template]);
+
+  useEffect(() => {
+    if (settings.activeAcademicYear) setAcademicYear(settings.activeAcademicYear);
+    if (settings.activeSemester) setSemester(settings.activeSemester);
+  }, [settings.activeAcademicYear, settings.activeSemester]);
+
+  useEffect(() => {
+    if (students.length > 0 && !students.some((s) => s.id === selectedId)) {
+      setSelectedId(students[0].id);
+    }
+  }, [students, selectedId]);
+
+  useEffect(() => {
+    if (classes.length > 0 && !classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
 
   const isAdmin = activeRole === 'administrator' || assignedRoles.includes('administrator');
   const canHomeroomApprove =
@@ -371,7 +392,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           />
           <div className="flex-1">
             <h3 className="text-lg font-bold tracking-tight text-[#263238]">
-              {template.subtitle}
+              {template.subtitle && template.subtitle !== DEFAULT_REPORT_TEMPLATE.subtitle
+                ? template.subtitle
+                : settings.schoolName || DEFAULT_REPORT_TEMPLATE.subtitle}
             </h3>
             <p className="text-xs text-[#546E7A]">{settings.schoolAddress}</p>
             <p className="text-xs text-[#78909C] font-mono">

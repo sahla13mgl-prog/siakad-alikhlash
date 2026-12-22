@@ -1068,3 +1068,101 @@ export function stripUndefinedDeep<T>(value: T): T {
   }
   return value;
 }
+
+/**
+ * Ensures that when a teacher is assigned as pengampu of a Tahfiz or Metode Ummi
+ * halaqah in ProgramGroups, their TeacherAssignment automatically includes the
+ * matching `guru_tahfiz` / `guru_ummi` access role so login access & workbench stay synced.
+ */
+export function ensureTeacherRoleForProgramGroup(params: {
+  group: { program: 'Tahfiz' | 'Ummi'; teacherId?: string; teacherName: string; academicYear?: string };
+  assignments: TeacherAssignment[];
+  academicYear: string;
+  semester: string;
+  ownerId: string;
+  nowIso?: string;
+}): {
+  assignments: TeacherAssignment[];
+  changed: boolean;
+  upserted: TeacherAssignment | null;
+} {
+  const { group, assignments, academicYear, semester, ownerId, nowIso = new Date().toISOString() } = params;
+  const teacherName = (group.teacherName || '').trim();
+  if (!teacherName) return { assignments, changed: false, upserted: null };
+
+  const requiredAccess: TeacherAccessType = group.program === 'Tahfiz' ? 'guru_tahfiz' : 'guru_ummi';
+  const requiredLabel = group.program === 'Tahfiz' ? 'Tahfiz' : 'Metode Ummi';
+  const tid = (group.teacherId || '').trim();
+
+  const existingIdx = assignments.findIndex(
+    (a) =>
+      a.active !== false &&
+      ((tid && a.teacherId && a.teacherId.trim() === tid) || matchesTeacherName(a.teacherName, teacherName)),
+  );
+
+  if (existingIdx >= 0) {
+    const existing = assignments[existingIdx];
+    const currentRoles = getEffectiveAssignmentRoles(existing);
+    if (currentRoles.includes(requiredAccess)) {
+      return { assignments, changed: false, upserted: null };
+    }
+    const nextRoles = [...currentRoles, requiredAccess];
+    const nextTarget = [existing.targetName, requiredLabel].filter(Boolean).join(' · ');
+    const updated: TeacherAssignment = {
+      ...existing,
+      teacherId: existing.teacherId || tid || undefined,
+      selectedRoles: nextRoles,
+      targetName: nextTarget,
+      updatedAt: nowIso,
+    };
+    const next = [...assignments];
+    next[existingIdx] = updated;
+    return { assignments: next, changed: true, upserted: updated };
+  }
+
+  const newAsg: TeacherAssignment = {
+    id: `asg_grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    teacherId: tid || undefined,
+    teacherName,
+    roleType: requiredAccess,
+    selectedRoles: [requiredAccess],
+    targetName: requiredLabel,
+    academicYear: group.academicYear || academicYear,
+    period: `Semester ${semester} ${group.academicYear || academicYear}`,
+    active: true,
+    ownerId,
+    updatedAt: nowIso,
+  };
+  return {
+    assignments: [newAsg, ...assignments],
+    changed: true,
+    upserted: newAsg,
+  };
+}
+
+/**
+ * Clears stale tahfizGroup / ummiGroup references from students when a halaqah is deleted.
+ */
+export function clearDeletedProgramGroupFromStudents(
+  students: Student[],
+  deletedGroup: { program: 'Tahfiz' | 'Ummi'; name: string },
+  nowIso = new Date().toISOString(),
+): { students: Student[]; changedStudents: Student[] } {
+  const targetName = (deletedGroup.name || '').trim();
+  if (!targetName) return { students, changedStudents: [] };
+  const changedStudents: Student[] = [];
+  const nextStudents = students.map((s) => {
+    if (deletedGroup.program === 'Tahfiz' && (s.tahfizGroup || '').trim() === targetName) {
+      const updated = { ...s, tahfizGroup: '', updatedAt: nowIso };
+      changedStudents.push(updated);
+      return updated;
+    }
+    if (deletedGroup.program === 'Ummi' && (s.ummiGroup || '').trim() === targetName) {
+      const updated = { ...s, ummiGroup: '', updatedAt: nowIso };
+      changedStudents.push(updated);
+      return updated;
+    }
+    return s;
+  });
+  return { students: nextStudents, changedStudents };
+}
