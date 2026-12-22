@@ -28,21 +28,26 @@ export function normalizeIndonesianPhone(phone: string): string {
   return digits;
 }
 
+export const APP_PORTAL_URL = 'https://siakad-alikhlash.netlify.app/';
+
 export function buildWhatsAppCredentialsMessage(params: {
   recipientName: string;
   username: string;
   password: string;
   schoolName: string;
   roleLabel: string;
+  appUrl?: string;
 }): string {
+  const link = (params.appUrl || APP_PORTAL_URL).trim();
   return [
     `Assalamu'alaikum ${params.recipientName},`,
     '',
     `Berikut informasi akun ${params.roleLabel} Anda untuk ${params.schoolName}:`,
+    `• Link Aplikasi: ${link}`,
     `• Username: ${params.username}`,
     `• Password Awal: ${params.password}`,
     '',
-    'Demi keamanan, saat pertama kali masuk Anda akan diminta mengganti password awal.',
+    'Silakan klik link di atas untuk masuk. Demi keamanan, saat pertama kali masuk Anda akan diminta mengganti password awal.',
     'Terima kasih. Wassalamu\'alaikum warahmatullahi wabarakatuh.',
   ].join('\n');
 }

@@ -103,6 +103,7 @@ describe('WhatsApp & auto-account sync utilities', () => {
       schoolName: 'SDIT Al Ikhlash',
       roleLabel: 'Siswa',
     });
+    assert.ok(msg.includes('https://siakad-alikhlash.netlify.app/'));
     assert.ok(msg.includes('0154829101'));
     assert.ok(msg.includes('sdqu2026'));
 
