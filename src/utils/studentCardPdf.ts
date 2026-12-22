@@ -23,24 +23,26 @@ export async function renderQrCodeDataUrl(
 
 async function loadImageAsDataUrl(url?: string): Promise<string | null> {
   if (!url) return null;
-  if (url.startsWith('data:image/')) return url;
+  if (url.startsWith('data:image/png;')) return url;
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!url.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || 128;
-        canvas.height = img.naturalHeight || 128;
+        canvas.width = img.naturalWidth || 256;
+        canvas.height = img.naturalHeight || 256;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0);
+        if (!ctx) return resolve(url.startsWith('data:image/') ? url : null);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         resolve(canvas.toDataURL('image/png'));
       } catch {
-        resolve(null);
+        resolve(url.startsWith('data:image/') ? url : null);
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => resolve(url.startsWith('data:image/') ? url : null);
     img.src = url;
   });
 }

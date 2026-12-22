@@ -8,6 +8,7 @@ import {
 } from '../data/quranSurahs';
 import {
   buildWhatsAppCredentialsMessage,
+  buildWhatsAppDirectUrl,
   buildWhatsAppUrl,
   filterMessagesForRole,
   matchStudentsForPortal,
@@ -110,6 +111,21 @@ describe('WhatsApp & auto-account sync utilities', () => {
     const url = buildWhatsAppUrl('0812-3456-7890', msg);
     assert.ok(url.startsWith('https://wa.me/6281234567890?text='));
     assert.ok(buildWhatsAppUrl('', msg).startsWith('https://wa.me/?text='));
+
+    const teacherMsg = buildWhatsAppCredentialsMessage({
+      recipientName: 'Ustadz Ahmad',
+      username: 'ahmad',
+      password: 'alikhlash1',
+      schoolName: 'SDIT Al Ikhlash',
+      roleLabel: 'Guru',
+    });
+    assert.ok(teacherMsg.includes('https://siakad-alikhlash.netlify.app/'));
+    assert.ok(buildWhatsAppDirectUrl('0812-3456-7890', teacherMsg, 'auto', false).startsWith('https://web.whatsapp.com/send?phone=6281234567890&text='));
+    assert.ok(buildWhatsAppDirectUrl('0812-3456-7890', teacherMsg, 'auto', true).startsWith('whatsapp://send?phone=6281234567890&text='));
+    assert.ok(buildWhatsAppDirectUrl('0812-3456-7890', teacherMsg, 'web').startsWith('https://web.whatsapp.com/send?phone=6281234567890&text='));
+    assert.ok(buildWhatsAppDirectUrl('0812-3456-7890', teacherMsg, 'app').startsWith('whatsapp://send?phone=6281234567890&text='));
+    assert.ok(buildWhatsAppDirectUrl('', teacherMsg, 'web').startsWith('https://web.whatsapp.com/send?text='));
+    assert.ok(buildWhatsAppDirectUrl('0812-3456-7890', teacherMsg, 'wa_me').startsWith('https://wa.me/6281234567890?text='));
   });
 
   it('auto-syncs missing student and teacher accounts idempotently', () => {

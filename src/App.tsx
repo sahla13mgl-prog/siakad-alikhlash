@@ -262,6 +262,19 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  // Keep browser tab icon synced with the uploaded logo in Identitas Sekolah
+  useEffect(() => {
+    const customLogo = data.settings.schoolLogoUrl?.trim();
+    if (!customLogo) return;
+    let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      document.head.appendChild(iconLink);
+    }
+    iconLink.href = customLogo;
+  }, [data.settings.schoolLogoUrl]);
+
   const syncFromCloud = useCallback(
     async (
       user: User,
@@ -1777,6 +1790,7 @@ export function App() {
             incidents={scopedData.incidents}
             dailyReports={scopedData.dailyReports}
             documents={data.documents}
+            schoolLogoUrl={effectiveSchoolLogo}
             scopedClassName={assignedHomeroom?.name}
             onNotify={notify}
           />
@@ -2525,6 +2539,7 @@ export function App() {
             reportApprovals={data.reportApprovals}
             activeRole={activeRole}
             assignedRoles={profile?.roles ?? [activeRole]}
+            schoolLogoUrl={effectiveSchoolLogo}
             onSaveApproval={(rec: ReportCardApprovalRecord) =>
               saveGeneric('reportApprovals', rec.id, rec as unknown as Record<string, unknown>, 'UPDATE_REPORT_APPROVAL')
             }

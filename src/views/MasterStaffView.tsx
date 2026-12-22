@@ -27,8 +27,9 @@ import {
 } from '../utils/academic';
 import {
   buildWhatsAppCredentialsMessage,
-  buildWhatsAppUrl,
+  buildWhatsAppDirectUrl,
   getTeacherCredentials,
+  loadPreferredWhatsAppMode,
 } from '../utils/schoolUtils';
 import { makeId } from '../lib/schoolStore';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -565,7 +566,7 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                   ) : (
                     teachers.map((t) => {
                       const creds = getTeacherCredentials(t, managedUsers);
-                      const waHref = buildWhatsAppUrl(
+                      const waHref = buildWhatsAppDirectUrl(
                         t.phone || '',
                         buildWhatsAppCredentialsMessage({
                           recipientName: t.name,
@@ -574,7 +575,9 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                           schoolName,
                           roleLabel: 'Guru',
                         }),
+                        loadPreferredWhatsAppMode(),
                       );
+                      const isWaApp = waHref.startsWith('whatsapp://');
                       return (
                         <tr key={t.id} className="hover:bg-[#F5F7FA]">
                           <td className="px-4 py-3">
@@ -600,9 +603,8 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             <a
                               href={waHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={`Kirim username & password ke WA ${t.name}`}
+                              {...(isWaApp ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+                              title={`Kirim username, password & link login ke WA ${t.name}`}
                               aria-label={`Kirim WA akun ${t.name}`}
                               className="mr-1 inline-flex rounded-lg p-1.5 text-[#2E7D32] hover:bg-[#E8F5E9]"
                             >

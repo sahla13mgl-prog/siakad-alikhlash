@@ -29,6 +29,8 @@ export function normalizeIndonesianPhone(phone: string): string {
 }
 
 export const APP_PORTAL_URL = 'https://siakad-alikhlash.netlify.app/';
+export type WhatsAppOpenMode = 'auto' | 'web' | 'app' | 'wa_me';
+const WA_OPEN_MODE_STORAGE_KEY = 'al_ikhlash_wa_open_mode_v1';
 
 export function buildWhatsAppCredentialsMessage(params: {
   recipientName: string;
@@ -57,6 +59,58 @@ export function buildWhatsAppUrl(phone: string, text: string): string {
   const encoded = encodeURIComponent(text);
   if (!normalized) return `https://wa.me/?text=${encoded}`;
   return `https://wa.me/${normalized}?text=${encoded}`;
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent);
+}
+
+/**
+ * Builds a WhatsApp URL that connects directly into an already-open WhatsApp Web
+ * session on desktop (`web.whatsapp.com/send`) or directly into the installed
+ * WhatsApp app (`whatsapp://send`) without passing through the `wa.me` landing page.
+ */
+export function buildWhatsAppDirectUrl(
+  phone: string,
+  text: string,
+  mode: WhatsAppOpenMode = 'auto',
+  isMobile: boolean = isMobileDevice(),
+): string {
+  const normalized = normalizeIndonesianPhone(phone);
+  const encoded = encodeURIComponent(text);
+  const query = normalized ? `phone=${normalized}&text=${encoded}` : `text=${encoded}`;
+
+  const resolvedMode = mode === 'auto' ? (isMobile ? 'app' : 'web') : mode;
+  if (resolvedMode === 'app') {
+    return `whatsapp://send?${query}`;
+  }
+  if (resolvedMode === 'web') {
+    return `https://web.whatsapp.com/send?${query}`;
+  }
+  return buildWhatsAppUrl(phone, text);
+}
+
+export function loadPreferredWhatsAppMode(): WhatsAppOpenMode {
+  try {
+    if (typeof window === 'undefined') return 'auto';
+    const stored = window.localStorage.getItem(WA_OPEN_MODE_STORAGE_KEY);
+    if (stored === 'auto' || stored === 'web' || stored === 'app' || stored === 'wa_me') {
+      return stored;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'auto';
+}
+
+export function savePreferredWhatsAppMode(mode: WhatsAppOpenMode): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(WA_OPEN_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function findManagedUserForStudent(

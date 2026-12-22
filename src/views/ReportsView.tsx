@@ -40,6 +40,7 @@ interface ReportsViewProps {
   reportApprovals: ReportCardApprovalRecord[];
   activeRole: UserRole;
   assignedRoles: UserRole[];
+  schoolLogoUrl?: string;
   onSaveApproval: (record: ReportCardApprovalRecord) => Promise<void>;
   onSaveTemplate: (template: ReportCardTemplate) => Promise<void>;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -66,10 +67,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   reportApprovals,
   activeRole,
   assignedRoles,
+  schoolLogoUrl,
   onSaveApproval,
   onSaveTemplate,
   onNotify,
 }) => {
+  const effectiveLogo = schoolLogoUrl || settings.schoolLogoUrl || schoolCrestLogo;
   const [tab, setTab] = useState<'rapor' | 'arsip' | 'template'>('rapor');
   const [mode, setMode] = useState<'individual' | 'kelas'>('individual');
   const [periodType, setPeriodType] = useState<'Semester' | 'Tahunan'>('Semester');
@@ -361,8 +364,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {/* Kop Surat sesuai Template */}
         <div className="flex flex-col items-center gap-3 border-b-2 border-[#37474F] pb-4 text-center sm:flex-row sm:text-left">
           <img
-            src={schoolCrestLogo}
-            alt="Logo SD Islam Tahfizhul Qur'an Al Ikhlash"
+            src={effectiveLogo}
+            alt={`Logo ${settings.schoolName}`}
             referrerPolicy="no-referrer"
             className="h-16 w-16 rounded-xl object-cover border border-[#CFD8DC]"
           />

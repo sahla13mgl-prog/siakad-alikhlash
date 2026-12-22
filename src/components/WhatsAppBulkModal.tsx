@@ -2,8 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Check, Copy, ExternalLink, MessageCircle, Search, X } from 'lucide-react';
 import {
   buildWhatsAppCredentialsMessage,
-  buildWhatsAppUrl,
+  buildWhatsAppDirectUrl,
+  loadPreferredWhatsAppMode,
   normalizeIndonesianPhone,
+  savePreferredWhatsAppMode,
+  type WhatsAppOpenMode,
 } from '../utils/schoolUtils';
 
 export interface WhatsAppRecipient {
@@ -44,6 +47,12 @@ export const WhatsAppBulkModal: React.FC<WhatsAppBulkModalProps> = ({
   );
   const [sentIds, setSentIds] = useState<string[]>([]);
   const [copiedAll, setCopiedAll] = useState(false);
+  const [waMode, setWaMode] = useState<WhatsAppOpenMode>(() => loadPreferredWhatsAppMode());
+
+  const handleChangeWaMode = (nextMode: WhatsAppOpenMode) => {
+    setWaMode(nextMode);
+    savePreferredWhatsAppMode(nextMode);
+  };
 
   const groups = useMemo(
     () => Array.from(new Set(recipients.map((r) => r.group).filter((g): g is string => Boolean(g)))),
@@ -187,6 +196,36 @@ export const WhatsAppBulkModal: React.FC<WhatsAppBulkModalProps> = ({
             </div>
           </div>
 
+          {/* Direct WhatsApp Web / App selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#C8E6C9] bg-[#E8F5E9]/45 px-3 py-2 text-[11px] text-[#2E7D32]">
+            <span>
+              <strong>Koneksi Langsung:</strong> langsung terhubung ke WhatsApp Web atau Aplikasi
+              WhatsApp yang sudah terbuka tanpa halaman perantara.
+            </span>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'auto', label: 'Otomatis' },
+                  { id: 'web', label: 'WhatsApp Web' },
+                  { id: 'app', label: 'Aplikasi WA' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeWaMode(opt.id)}
+                  className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                    waMode === opt.id
+                      ? 'bg-[#2E7D32] text-white'
+                      : 'border border-[#A5D6A7] bg-white text-[#2E7D32] hover:bg-[#E8F5E9]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Recipient Checklist & Direct WA links */}
           <div className="rounded-xl border border-[#CFD8DC] overflow-hidden">
             <div className="max-h-64 overflow-y-auto divide-y divide-[#ECEFF1]">
@@ -205,7 +244,8 @@ export const WhatsAppBulkModal: React.FC<WhatsAppBulkModalProps> = ({
                     schoolName,
                     roleLabel,
                   });
-                  const waHref = buildWhatsAppUrl(r.phone, message);
+                  const waHref = buildWhatsAppDirectUrl(r.phone, message, waMode);
+                  const isAppProtocol = waHref.startsWith('whatsapp://');
                   const hasPhone = Boolean(normalizeIndonesianPhone(r.phone));
 
                   return (
@@ -243,8 +283,9 @@ export const WhatsAppBulkModal: React.FC<WhatsAppBulkModalProps> = ({
                       </label>
                       <a
                         href={waHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        {...(isAppProtocol
+                          ? {}
+                          : { target: '_blank', rel: 'noopener noreferrer' })}
                         onClick={() => markSent(r.id)}
                         className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#2E7D32] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1B5E20] whitespace-nowrap"
                       >

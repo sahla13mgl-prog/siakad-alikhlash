@@ -23,8 +23,9 @@ import {
 } from '../utils/studentCardPdf';
 import {
   buildWhatsAppCredentialsMessage,
-  buildWhatsAppUrl,
+  buildWhatsAppDirectUrl,
   getStudentCredentials,
+  loadPreferredWhatsAppMode,
 } from '../utils/schoolUtils';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { WhatsAppBulkModal, type WhatsAppRecipient } from '../components/WhatsAppBulkModal';
@@ -519,7 +520,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <div className="inline-flex items-center gap-1">
                         {(() => {
                           const creds = getStudentCredentials(student, managedUsers);
-                          const waHref = buildWhatsAppUrl(
+                          const waHref = buildWhatsAppDirectUrl(
                             student.parentPhone || '',
                             buildWhatsAppCredentialsMessage({
                               recipientName: student.fatherName || student.motherName || `Wali ${student.name}`,
@@ -528,13 +529,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               schoolName,
                               roleLabel: 'Siswa / Orang Tua',
                             }),
+                            loadPreferredWhatsAppMode(),
                           );
+                          const isWaApp = waHref.startsWith('whatsapp://');
                           return (
                             <a
                               href={waHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={`Kirim username & password via WhatsApp (${creds.username})`}
+                              {...(isWaApp ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+                              title={`Kirim username, password & link login via WhatsApp (${creds.username})`}
                               aria-label={`Kirim WA akun ${student.name}`}
                               className="rounded-lg p-1.5 text-[#2E7D32] hover:bg-[#E8F5E9]"
                             >

@@ -43,6 +43,7 @@ interface BukuIndukViewProps {
   incidents: IncidentRecord[];
   dailyReports: DailyReport[];
   documents: LearningDocument[];
+  schoolLogoUrl?: string;
   scopedClassName?: string;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -60,9 +61,11 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
   incidents,
   dailyReports,
   documents,
+  schoolLogoUrl,
   scopedClassName,
   onNotify,
 }) => {
+  const effectiveLogo = schoolLogoUrl || settings.schoolLogoUrl || schoolCrestLogo;
   const visibleStudents = useMemo(
     () =>
       scopedClassName
@@ -357,8 +360,8 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
           {/* Kop Resmi */}
           <div className="flex flex-col items-center gap-3 border-b-2 border-[#37474F] pb-4 text-center sm:flex-row sm:text-left">
             <img
-              src={schoolCrestLogo}
-              alt="Logo SD Islam Tahfizhul Qur'an Al Ikhlash"
+              src={effectiveLogo}
+              alt={`Logo ${settings.schoolName}`}
               referrerPolicy="no-referrer"
               className="h-16 w-16 rounded-xl object-cover border border-[#CFD8DC]"
             />
