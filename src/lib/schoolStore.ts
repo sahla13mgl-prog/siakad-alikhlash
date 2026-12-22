@@ -51,6 +51,7 @@ import type {
 import { ALL_ROLES } from '../types';
 import { DEFAULT_GRADE_WEIGHTS } from '../utils/academic';
 import { DEFAULT_REPORT_TEMPLATE } from '../utils/advancedSchool';
+import { stripUndefinedDeep } from '../utils/schoolUtils';
 
 export const makeId = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`.replace(
@@ -82,7 +83,7 @@ export async function loadOrCreateUserProfile(
       demoMode: false,
       updatedAt: new Date().toISOString(),
     };
-    await setDoc(doc(db, 'users', uid), profile);
+    await setDoc(doc(db, 'users', uid), stripUndefinedDeep(profile));
     return profile;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -124,11 +125,14 @@ export async function saveOwnedDoc<T extends Record<string, unknown>>(
   const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
   const path = `${collectionName}/${safeId}`;
   try {
-    await setDoc(doc(db, collectionName, safeId), {
-      ...payload,
-      ownerId,
-      updatedAt: new Date().toISOString(),
-    });
+    await setDoc(
+      doc(db, collectionName, safeId),
+      stripUndefinedDeep({
+        ...payload,
+        ownerId,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -141,10 +145,13 @@ export async function updateOwnedDoc(
 ): Promise<void> {
   const path = `${collectionName}/${id}`;
   try {
-    await updateDoc(doc(db, collectionName, id), {
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    });
+    await updateDoc(
+      doc(db, collectionName, id),
+      stripUndefinedDeep({
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -279,22 +286,6 @@ export const SYNCED_ARRAY_COLLECTIONS = [
 ] as const;
 
 type SyncedArrayCollectionKey = (typeof SYNCED_ARRAY_COLLECTIONS)[number];
-
-function stripUndefinedDeep<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v !== undefined) {
-        out[k] = stripUndefinedDeep(v);
-      }
-    }
-    return out as T;
-  }
-  return value;
-}
 
 function safeDocId(rawId: string): string {
   return String(rawId || 'doc').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || 'doc';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { authenticateDemoUser } from './demoAuth';
-import { clearReportsOnlyData, REPORT_ONLY_COLLECTIONS } from './schoolUtils';
+import { clearReportsOnlyData, REPORT_ONLY_COLLECTIONS, stripUndefinedDeep } from './schoolUtils';
 import type { ManagedUser } from '../types';
 
 test('REPORT_ONLY_COLLECTIONS contains strictly report/transaction collections and excludes Buku Induk & Manajemen Pengguna', () => {
@@ -155,4 +155,26 @@ test('authenticateDemoUser rejects fake demo accounts when demoEnabled is false 
   });
   assert.equal(okAdmin.ok, true);
   assert.equal(okAdmin.profile?.activeRole, 'administrator');
+});
+
+test('stripUndefinedDeep removes undefined keys recursively while preserving null and primitives', () => {
+  const raw = {
+    id: 'usr_admin',
+    username: 'admin',
+    teacherAccesses: undefined,
+    teacherAccess: undefined,
+    coordinatorRoles: undefined,
+    note: null,
+    active: true,
+    count: 0,
+    nested: { keep: 'ok', drop: undefined, list: [1, undefined, { a: 'x', b: undefined }] },
+  };
+  const cleaned = stripUndefinedDeep(raw);
+  assert.equal('teacherAccesses' in cleaned, false);
+  assert.equal('teacherAccess' in cleaned, false);
+  assert.equal('coordinatorRoles' in cleaned, false);
+  assert.equal(cleaned.note, null);
+  assert.equal(cleaned.active, true);
+  assert.equal(cleaned.count, 0);
+  assert.deepEqual(cleaned.nested, { keep: 'ok', list: [1, { a: 'x' }] });
 });

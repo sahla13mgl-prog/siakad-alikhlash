@@ -298,14 +298,21 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
       displayName: editing.displayName.trim(),
       email: editing.email.trim() || `${cleanUsername}@sditalikhlash.sch.id`,
       category: editing.category,
-      teacherAccesses: selectedAccesses,
-      teacherAccess: selectedAccesses?.[0],
-      coordinatorRoles: needsCoordFields ? (editing.coordinatorRoles ?? ['koordinator_akademik']) : undefined,
-      coordinatorRole: needsCoordFields ? (editing.coordinatorRoles?.[0] ?? 'koordinator_akademik') : undefined,
-      assignedSubjects:
-        selectedAccesses?.includes('guru_mapel') ? (editing.assignedSubjects ?? []) : undefined,
-      linkedStudentIds:
-        editing.category === 'siswa' ? (editing.linkedStudentIds ?? []) : undefined,
+      ...(selectedAccesses && selectedAccesses.length > 0
+        ? { teacherAccesses: selectedAccesses, teacherAccess: selectedAccesses[0] }
+        : {}),
+      ...(needsCoordFields
+        ? {
+            coordinatorRoles: editing.coordinatorRoles ?? ['koordinator_akademik'],
+            coordinatorRole: editing.coordinatorRoles?.[0] ?? 'koordinator_akademik',
+          }
+        : {}),
+      ...(selectedAccesses?.includes('guru_mapel')
+        ? { assignedSubjects: editing.assignedSubjects ?? [] }
+        : {}),
+      ...(editing.category === 'siswa'
+        ? { linkedStudentIds: editing.linkedStudentIds ?? [] }
+        : {}),
       scheduleNote: editing.scheduleNote?.trim() || '',
       active: editing.active,
       mustChangePassword: Boolean(editing.mustChangePassword),

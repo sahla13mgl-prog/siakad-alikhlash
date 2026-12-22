@@ -841,3 +841,25 @@ export function clearReportsOnlyData<
   return { snapshot: next, removedCount };
 }
 
+/**
+ * Recursively removes object properties with value `undefined` while preserving
+ * `null`, primitives, arrays, and nested objects so Firestore setDoc/updateDoc/batch
+ * never fail with "Unsupported field value: undefined".
+ */
+export function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
