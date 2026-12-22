@@ -111,7 +111,6 @@ interface DashboardViewProps {
   teacherAssignments?: TeacherAssignment[];
   classes?: ClassRoom[];
   onNavigate: (module: ModuleKey) => void;
-  onSeedDemo: () => Promise<void>;
   onSaveAttendanceBatch?: (entries: ProgramSessionAttendance[]) => Promise<void>;
   onSaveJournal?: (journal: LearningJournal) => Promise<void>;
   onSaveDailyReport?: (report: DailyReport) => Promise<void>;
@@ -119,7 +118,6 @@ interface DashboardViewProps {
   onSaveTahfiz?: (record: TahfizRecord) => Promise<void>;
   onSaveUmmi?: (record: UmmiRecord) => Promise<void>;
   onDeleteDoc?: (col: string, id: string) => Promise<void>;
-  isSeeding: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -135,7 +133,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   teacherAssignments,
   classes,
   onNavigate,
-  onSeedDemo,
   onSaveAttendanceBatch,
   onSaveJournal,
   onSaveDailyReport,
@@ -143,7 +140,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSaveTahfiz,
   onSaveUmmi,
   onDeleteDoc,
-  isSeeding,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
   const todayDay = getIndonesianDayName();
@@ -726,17 +722,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 Dokumen & Analisis Berkas
               </button>
-              {isEmpty && (
-                <button
-                  type="button"
-                  disabled={isSeeding}
-                  onClick={onSeedDemo}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[#64B5F6] bg-[#64B5F6]/10 px-4 py-2 text-xs font-semibold text-[#1565C0] hover:bg-[#64B5F6]/20 whitespace-nowrap disabled:opacity-60"
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  {isSeeding ? 'Memuat Data...' : 'Muat Data Awal Demonstrasi'}
-                </button>
-              )}
             </div>
           </div>
           <div className="hidden lg:block lg:col-span-4 relative min-h-[180px]">
@@ -750,26 +735,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Explicit Demo Notice when empty */}
+      {/* Clean Empty Database Notice */}
       {isEmpty && (
-        <div className="rounded-xl border border-[#FFB74D]/60 bg-[#FFF8E1] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#90CAF9]/70 bg-[#E3F2FD]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-[#E65100] shrink-0 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-[#1565C0] shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-semibold text-[#263238]">Database Sekolah Masih Kosong</p>
+              <p className="text-sm font-semibold text-[#263238]">Database Sekolah Siap Diisi</p>
               <p className="text-xs text-[#546E7A] mt-0.5">
-                Anda dapat mulai menginput data siswa secara manual melalui menu Data Siswa, atau
-                memuat data contoh demonstrasi untuk mencoba seluruh alur kerja aplikasi.
+                Mulai lengkapi data melalui menu <strong>Buku Induk → Data Guru &amp; Penugasan</strong> dan <strong>Data Master Siswa</strong> (tersedia import Excel). Jika data sudah tersimpan di perangkat lain, sinkronkan lewat <strong>Pengaturan → Sinkronisasi Cloud Firebase</strong>.
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={isSeeding}
-            onClick={onSeedDemo}
-            className="rounded-lg bg-[#546E7A] px-4 py-2 text-xs font-medium text-white hover:bg-[#37474F] whitespace-nowrap shrink-0 disabled:opacity-60"
+            onClick={() => onNavigate('students')}
+            className="rounded-lg bg-[#546E7A] px-4 py-2 text-xs font-medium text-white hover:bg-[#37474F] whitespace-nowrap shrink-0"
           >
-            {isSeeding ? 'Menyimpan...' : 'Muat Data Demonstrasi'}
+            Kelola Data Siswa
           </button>
         </div>
       )}

@@ -71,8 +71,10 @@ import {
   resolveEffectiveGradeWeights,
 } from './utils/academic';
 import {
+  clearReportsOnlyData,
   filterMessagesForRole,
   getEffectiveAssignmentRoles,
+  REPORT_ONLY_COLLECTIONS,
   syncAssignmentFromClassHomeroom,
   syncClassesFromHomeroomAssignment,
   syncCoordinatorAssignmentsToManagedUsers,
@@ -96,7 +98,6 @@ import {
   clearDemoSession,
   loadDemoSession,
   loadDemoSnapshot,
-  resetDemoSnapshot,
   saveDemoSession,
   saveDemoSnapshot,
 } from './lib/demoStorage';
@@ -111,11 +112,14 @@ import {
 import {
   appendAuditLog,
   defaultSchoolSettings,
+  deleteAllInCollections,
   deleteOwnedDoc,
   loadAllSchoolData,
   loadOrCreateUserProfile,
+  pushFullSnapshotToFirestore,
+  pushSnapshotDiffToFirestore,
   saveOwnedDoc,
-  seedDemoSchoolData,
+  SYNCED_ARRAY_COLLECTIONS,
   updateUserActiveRole,
   type SchoolSnapshot,
 } from './lib/schoolStore';
@@ -233,7 +237,8 @@ export function App() {
 
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
-  const [isSeeding, setIsSeeding] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<{
@@ -251,6 +256,71 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  const syncFromCloud = useCallback(
+    async (user: User, options?: { quiet?: boolean; force?: boolean }) => {
+      setCloudSyncing(true);
+      try {
+        const cloudSnap = await loadAllSchoolData(user.uid);
+        const localSnap = loadDemoSnapshot(user.uid);
+        const cloudHasRecords =
+          cloudSnap.managedUsers.length > 0 ||
+          cloudSnap.students.length > 0 ||
+          cloudSnap.teachers.length > 0 ||
+          cloudSnap.classes.length > 0;
+        const localHasRecords =
+          localSnap.students.length > 0 ||
+          localSnap.teachers.length > 0 ||
+          localSnap.classes.length > 0;
+
+        if (!cloudHasRecords && localHasRecords && !options?.force) {
+          if (!options?.quiet) {
+            notify(
+              'Cloud Firebase masih kosong. Gunakan "Unggah Data Lokal ke Cloud" di Pengaturan agar perangkat lain dapat mengakses data Anda.',
+              'info',
+            );
+          }
+          setLastCloudSyncAt(new Date().toISOString());
+          return localSnap;
+        }
+
+        const hasCloudAdmin = cloudSnap.managedUsers.some(
+          (u) => u.username?.toLowerCase() === 'admin',
+        );
+        const localAdmin = localSnap.managedUsers.find(
+          (u) => u.username?.toLowerCase() === 'admin',
+        );
+        const mergedUsers =
+          hasCloudAdmin || !localAdmin
+            ? cloudSnap.managedUsers
+            : [{ ...localAdmin, ownerId: user.uid }, ...cloudSnap.managedUsers];
+
+        const hydrated: SchoolSnapshot = {
+          ...cloudSnap,
+          settings: {
+            ...cloudSnap.settings,
+            demoModeEnabled: false,
+            ownerId: user.uid,
+          },
+          managedUsers: mergedUsers,
+        };
+        dataRef.current = hydrated;
+        saveDemoSnapshot(hydrated);
+        setData(hydrated);
+        setLastCloudSyncAt(new Date().toISOString());
+        return hydrated;
+      } catch (err) {
+        console.error('Gagal sinkronisasi dari Cloud Firebase:', err);
+        if (!options?.quiet) {
+          notify('Gagal memuat data dari Cloud Firebase. Periksa koneksi & izin akun.', 'error');
+        }
+        return null;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [notify],
+  );
+
   const hydrateUser = useCallback(async (user: User, token: string | null) => {
     setIsLoadingData(true);
     setAccessToken(token ?? getAccessToken());
@@ -263,73 +333,157 @@ export function App() {
       );
       setProfile(userProfile);
       setActiveModule(getDefaultModuleForRole(userProfile.activeRole));
-      const snap = await loadAllSchoolData(user.uid);
-      setData(snap);
+      await syncFromCloud(user, { quiet: true });
     } catch (err) {
       console.error('Gagal memuat data sekolah:', err);
       notify('Sebagian data belum dapat dimuat. Periksa koneksi internet Anda.', 'error');
     } finally {
       setIsLoadingData(false);
     }
-  }, [notify]);
+  }, [notify, syncFromCloud]);
 
   useEffect(() => {
     void testFirestoreConnection();
-    // Restore active demo session immediately if present
-    const savedDemo = loadDemoSession();
-    if (savedDemo) {
+    const savedSession = loadDemoSession();
+    if (savedSession) {
       setDemoMode(true);
-      setProfile(savedDemo);
-      setActiveModule(getDefaultModuleForRole(savedDemo.activeRole));
-      setData(loadDemoSnapshot(savedDemo.uid));
+      setProfile(savedSession);
+      setActiveModule(getDefaultModuleForRole(savedSession.activeRole));
+      setData(loadDemoSnapshot(savedSession.uid));
       setAuthReady(true);
     }
 
     const unsub = initFirebaseAuth((user, token) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (user && !loadDemoSession()) {
+      const currentSession = loadDemoSession();
+      if (user && currentSession) {
+        setDemoMode(false);
+        setAccessToken(token ?? getAccessToken());
+        void syncFromCloud(user, { quiet: true });
+      } else if (user && !currentSession) {
         setDemoMode(false);
         void hydrateUser(user, token);
-      } else if (!loadDemoSession()) {
+      } else if (!currentSession) {
         setDemoMode(false);
         setProfile(null);
         setAccessToken(null);
-        setData(emptySnapshot());
+        setData(loadDemoSnapshot('school_admin'));
       }
     });
     return () => unsub();
-  }, [hydrateUser]);
+  }, [hydrateUser, syncFromCloud]);
 
-  const handleDemoLogin = (username: string, password: string, selectedRole: UserRole) => {
+  const handleConnectCloud = useCallback(async () => {
     setAuthError(null);
-    setIsSigningIn(true);
-    const snap = loadDemoSnapshot('demo_admin');
-    const demoEnabled = snap.settings.demoModeEnabled !== false;
-    const res = authenticateDemoUser(username, password, selectedRole, snap.managedUsers, {
-      demoEnabled,
-      dutySchedules: snap.dutySchedules,
-      teacherAssignments: snap.teacherAssignments,
-    });
-    setIsSigningIn(false);
-    if (!res.ok || !res.profile) {
-      setAuthError(res.error || 'Username atau password tidak valid.');
+    setCloudSyncing(true);
+    try {
+      const { user, accessToken: token } = await signInWithGoogleWorkspace();
+      setFirebaseUser(user);
+      setAccessToken(token);
+      const synced = await syncFromCloud(user);
+      if (profile) {
+        setDemoMode(false);
+      }
+      if (synced) {
+        notify(
+          `Cloud Firebase terhubung (${user.email || 'Google'}). Data akun & sekolah telah disinkronkan.`,
+          'success',
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menghubungkan Cloud Firebase.';
+      if (!msg.includes('popup-closed-by-user')) {
+        notify('Gagal menghubungkan Cloud Firebase. Pastikan pop-up browser diizinkan.', 'error');
+      }
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [notify, profile, syncFromCloud]);
+
+  const handlePullFromCloud = useCallback(async () => {
+    if (!firebaseUser) {
+      notify('Hubungkan akun Google Cloud Firebase terlebih dahulu.', 'info');
       return;
     }
-    saveDemoSession(res.profile);
-    setDemoMode(true);
-    setProfile(res.profile);
-    setActiveModule(getDefaultModuleForRole(res.profile.activeRole));
-    setData(loadDemoSnapshot(res.profile.uid));
-    if (res.profile.mustChangePassword) {
-      notify('Silakan ubah password awal Anda untuk melanjutkan.', 'info');
-    } else {
+    const synced = await syncFromCloud(firebaseUser, { force: true });
+    if (synced) {
       notify(
-        demoEnabled
-          ? `Selamat datang, ${res.profile.displayName} (Mode Demo).`
-          : `Selamat datang, ${res.profile.displayName}.`,
+        `Berhasil menarik data terbaru dari Cloud (${synced.students.length} siswa, ${synced.teachers.length} guru, ${synced.managedUsers.length} akun).`,
         'success',
       );
+    }
+  }, [firebaseUser, notify, syncFromCloud]);
+
+  const handlePushLocalToCloud = useCallback(async () => {
+    if (!firebaseUser) {
+      notify('Hubungkan akun Google Cloud Firebase terlebih dahulu.', 'info');
+      return;
+    }
+    setCloudSyncing(true);
+    try {
+      const count = await pushFullSnapshotToFirestore(dataRef.current, firebaseUser.uid);
+      setLastCloudSyncAt(new Date().toISOString());
+      notify(`Berhasil mengunggah ${count} data ke Cloud Firebase.`, 'success');
+    } catch (err) {
+      console.error('Gagal mengunggah data lokal ke Cloud Firebase:', err);
+      notify('Gagal mengunggah data ke Cloud Firebase. Periksa koneksi & izin akun.', 'error');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [firebaseUser, notify]);
+
+  const handleDemoLogin = async (username: string, password: string, selectedRole: UserRole) => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    try {
+      let activeSnap = firebaseUser ? dataRef.current : loadDemoSnapshot('school_admin');
+      if (firebaseUser && activeSnap.managedUsers.length === 0) {
+        const fetched = await syncFromCloud(firebaseUser, { quiet: true });
+        if (fetched) activeSnap = fetched;
+      }
+
+      let res = authenticateDemoUser(username, password, selectedRole, activeSnap.managedUsers, {
+        demoEnabled: false,
+        dutySchedules: activeSnap.dutySchedules,
+        teacherAssignments: activeSnap.teacherAssignments,
+      });
+
+      if ((!res.ok || !res.profile) && firebaseUser) {
+        const refreshed = await syncFromCloud(firebaseUser, { quiet: true });
+        if (refreshed) {
+          activeSnap = refreshed;
+          res = authenticateDemoUser(username, password, selectedRole, activeSnap.managedUsers, {
+            demoEnabled: false,
+            dutySchedules: activeSnap.dutySchedules,
+            teacherAssignments: activeSnap.teacherAssignments,
+          });
+        }
+      }
+
+      if (!res.ok || !res.profile) {
+        setAuthError(res.error || 'Username atau password tidak valid.');
+        return;
+      }
+
+      saveDemoSession(res.profile);
+      setDemoMode(!firebaseUser);
+      setProfile(res.profile);
+      setActiveModule(getDefaultModuleForRole(res.profile.activeRole));
+      if (firebaseUser) {
+        dataRef.current = activeSnap;
+        saveDemoSnapshot(activeSnap);
+        setData(activeSnap);
+      } else {
+        setData(loadDemoSnapshot(res.profile.uid));
+      }
+      if (res.profile.mustChangePassword) {
+        notify('Silakan ubah password awal Anda untuk melanjutkan.', 'info');
+      } else {
+        notify(`Selamat datang, ${res.profile.displayName}.`, 'success');
+      }
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
@@ -339,10 +493,13 @@ export function App() {
     try {
       const { user, accessToken: token } = await signInWithGoogleWorkspace();
       setAccessToken(token);
-      if (!demoMode) {
+      setFirebaseUser(user);
+      if (!profile) {
         clearDemoSession();
-        setFirebaseUser(user);
         await hydrateUser(user, token);
+      } else {
+        setDemoMode(false);
+        await syncFromCloud(user, { quiet: true });
       }
       notify('Akun Google Workspace berhasil dihubungkan.', 'success');
     } catch (err) {
@@ -370,7 +527,7 @@ export function App() {
   };
 
   const activeRole: UserRole = profile?.activeRole ?? 'administrator';
-  const ownerId = demoMode ? (profile?.uid ?? 'demo_admin') : (firebaseUser?.uid ?? '');
+  const ownerId = firebaseUser?.uid || profile?.uid || 'school_admin';
   const actorName = profile?.displayName || firebaseUser?.displayName || 'Pengguna';
   const actorEmail = profile?.email || firebaseUser?.email || '';
 
@@ -388,7 +545,10 @@ export function App() {
   const refreshData = useCallback(async () => {
     if (!ownerId) return;
     const snap = await loadAllSchoolData(ownerId);
+    dataRef.current = snap;
+    saveDemoSnapshot(snap);
     setData(snap);
+    setLastCloudSyncAt(new Date().toISOString());
   }, [ownerId]);
 
   const saveGeneric = useCallback(
@@ -545,61 +705,107 @@ export function App() {
     const updatedProfile = { ...profile, activeRole: nextRole };
     setProfile(updatedProfile);
     setActiveModule(getDefaultModuleForRole(nextRole));
-    if (demoMode) {
-      saveDemoSession(updatedProfile);
-      notify(`Beralih ke tampilan ${ROLE_LABELS[nextRole]}.`, 'info');
-      return;
-    }
-    try {
-      await updateUserActiveRole(profile.uid, nextRole);
-      notify(`Beralih ke tampilan ${ROLE_LABELS[nextRole]}.`, 'info');
-    } catch {
-      notify('Gagal menyimpan peran aktif.', 'error');
-    }
-  };
-
-  const handleSeedDemo = async () => {
-    if (!ownerId) return;
-    setIsSeeding(true);
-    try {
-      if (demoMode) {
-        const fresh = resetDemoSnapshot(ownerId);
-        setData(fresh);
-        notify('Data contoh demo berhasil direset ke kondisi awal.', 'success');
-      } else {
-        await seedDemoSchoolData(ownerId, actorName, actorEmail);
-        await refreshData();
-        notify('Data awal demonstrasi berhasil dimuat ke basis data.', 'success');
+    saveDemoSession(updatedProfile);
+    if (firebaseUser && profile.uid === firebaseUser.uid) {
+      try {
+        await updateUserActiveRole(profile.uid, nextRole);
+      } catch {
+        // Non-fatal: role switch remains active in session
       }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memuat data demonstrasi.', 'error');
-    } finally {
-      setIsSeeding(false);
     }
+    notify(`Beralih ke tampilan ${ROLE_LABELS[nextRole]}.`, 'info');
   };
 
   const commitSnapshot = useCallback(
     (next: SchoolSnapshot) => {
+      const prev = dataRef.current;
       dataRef.current = next;
-      if (demoMode) {
-        saveDemoSnapshot(next);
-      }
+      saveDemoSnapshot(next);
       setData(next);
+      if (firebaseUser) {
+        void pushSnapshotDiffToFirestore(prev, next, firebaseUser.uid)
+          .then((changed) => {
+            if (changed > 0) {
+              setLastCloudSyncAt(new Date().toISOString());
+            }
+          })
+          .catch((err) => {
+            console.error('Gagal sinkronisasi perubahan ke Cloud Firebase:', err);
+            notify(
+              'Perubahan tersimpan lokal, namun sinkronisasi ke Cloud Firebase gagal.',
+              'error',
+            );
+          });
+      }
     },
-    [demoMode],
+    [firebaseUser, notify],
   );
 
-  const handleClearAllData = useCallback(() => {
+  const handleClearReportsOnly = useCallback(async () => {
     const prev = dataRef.current;
-    const clean = clearAllSchoolData(ownerId || 'demo_admin', prev.settings, prev.managedUsers);
+    const { snapshot: next, removedCount } = clearReportsOnlyData(
+      prev,
+      actorName,
+      actorEmail,
+      ownerId,
+    );
+    dataRef.current = next;
+    saveDemoSnapshot(next);
+    setData(next);
+    if (firebaseUser) {
+      setCloudSyncing(true);
+      try {
+        await deleteAllInCollections(REPORT_ONLY_COLLECTIONS, firebaseUser.uid);
+        await appendAuditLog(
+          firebaseUser.uid,
+          actorName,
+          actorEmail,
+          'CLEAR_REPORTS_ONLY',
+          'Sistem',
+          `Menghapus ${removedCount} data laporan/transaksi. Manajemen Pengguna & Buku Induk tetap aman.`,
+        );
+        setLastCloudSyncAt(new Date().toISOString());
+      } catch (err) {
+        console.error('Gagal menghapus data laporan di Cloud Firebase:', err);
+        notify('Data laporan lokal dibersihkan, namun penghapusan Cloud Firebase gagal.', 'error');
+        setCloudSyncing(false);
+        return;
+      } finally {
+        setCloudSyncing(false);
+      }
+    }
+    notify(
+      `Berhasil menghapus ${removedCount} data laporan. Manajemen Pengguna & Buku Induk tetap aman.`,
+      'success',
+    );
+  }, [actorName, actorEmail, ownerId, firebaseUser, notify]);
+
+  const handleClearAllData = useCallback(async () => {
+    const prev = dataRef.current;
+    const clean = clearAllSchoolData(ownerId || 'school_admin', prev.settings, prev.managedUsers);
     dataRef.current = clean;
     setData(clean);
     setActiveModule('dashboard');
-    notify(
-      'Seluruh data berhasil dibersihkan. Mode Demo dinonaktifkan dan aplikasi siap digunakan.',
-      'success',
-    );
-  }, [ownerId, notify]);
+    if (firebaseUser) {
+      setCloudSyncing(true);
+      try {
+        const colsToClear = SYNCED_ARRAY_COLLECTIONS.filter(
+          (c) => c !== 'managedUsers' && c !== 'auditLogs',
+        );
+        await deleteAllInCollections(colsToClear, firebaseUser.uid);
+        await pushFullSnapshotToFirestore(clean, firebaseUser.uid);
+        setLastCloudSyncAt(new Date().toISOString());
+      } catch (err) {
+        console.error('Gagal membersihkan data di Cloud Firebase:', err);
+        notify('Data lokal dibersihkan, namun reset Cloud Firebase gagal.', 'error');
+        setCloudSyncing(false);
+        return;
+      } finally {
+        setCloudSyncing(false);
+      }
+    }
+    notify('Seluruh data berhasil dibersihkan dan aplikasi siap digunakan.', 'success');
+  }, [ownerId, firebaseUser, notify]);
 
   const appendLocalAudit = useCallback(
     (prev: SchoolSnapshot, action: string, moduleName: string, detail: string): SchoolSnapshot['auditLogs'] => [
@@ -933,9 +1139,9 @@ export function App() {
     [actorName, ownerId, appendLocalAudit, commitSnapshot, notify],
   );
 
-  // Automatic scheduled backup check (only when authenticated as admin/demo)
+  // Automatic scheduled backup check (only when authenticated as admin)
   useEffect(() => {
-    if (!demoMode || !profile || !profile.roles?.includes('administrator')) return;
+    if (!profile || !profile.roles?.includes('administrator')) return;
     const runCheck = () => {
       const sched = dataRef.current.settings.backupSchedule;
       if (!sched?.enabled) return;
@@ -947,7 +1153,7 @@ export function App() {
     };
     const timer = window.setInterval(runCheck, 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [demoMode, profile, handleCreateBackup]);
+  }, [profile, handleCreateBackup]);
 
   const unreadNotifications = data.notifications.filter((n) => !n.read).length;
 
@@ -963,19 +1169,22 @@ export function App() {
     );
   }
 
-  // Signed-out login screen (username/password + role selector)
-  if (!demoMode && !firebaseUser) {
-    const loginSettings = loadDemoSnapshot('demo_admin').settings;
+  // Signed-out login screen (username/password + role selector + Cloud Firebase sync)
+  if (!profile) {
+    const loginSettings = loadDemoSnapshot('school_admin').settings;
     return (
       <>
         <SignedOutScreen
-          onLogin={handleDemoLogin}
+          onLogin={(u, p, r) => void handleDemoLogin(u, p, r)}
+          onConnectCloud={handleConnectCloud}
+          cloudConnected={Boolean(firebaseUser)}
+          cloudEmail={firebaseUser?.email ?? null}
+          cloudSyncing={cloudSyncing}
           isSigningIn={isSigningIn}
           errorNotice={authError}
           schoolName={loginSettings.schoolName}
           schoolLogoUrl={loginSettings.schoolLogoUrl || undefined}
           academicYearLabel={`Tahun Ajaran ${loginSettings.activeAcademicYear} · Semester ${loginSettings.activeSemester}`}
-          demoModeEnabled={loginSettings.demoModeEnabled !== false}
         />
         <OfflineIndicator />
       </>
@@ -1110,7 +1319,6 @@ export function App() {
             teacherAssignments={data.teacherAssignments}
             classes={data.classes}
             onNavigate={setActiveModule}
-            onSeedDemo={handleSeedDemo}
             onSaveAttendanceBatch={saveLessonAttendanceBatch}
             onSaveJournal={(journal) =>
               saveGeneric('journals', journal.id, journal as unknown as Record<string, unknown>, 'SAVE_JOURNAL')
@@ -1128,7 +1336,6 @@ export function App() {
               saveGeneric('ummiRecords', record.id, record as unknown as Record<string, unknown>, 'SAVE_UMMI')
             }
             onDeleteDoc={(col, id) => deleteGeneric(col, id)}
-            isSeeding={isSeeding}
           />
         );
       case 'parent_portal':
@@ -2061,6 +2268,13 @@ export function App() {
             currentUserId={profile?.uid ?? ''}
             ownerId={ownerId}
             accessToken={accessToken}
+            cloudConnected={Boolean(firebaseUser)}
+            cloudEmail={firebaseUser?.email ?? null}
+            cloudSyncing={cloudSyncing}
+            lastCloudSyncAt={lastCloudSyncAt}
+            onConnectCloud={handleConnectCloud}
+            onPullFromCloud={handlePullFromCloud}
+            onPushLocalToCloud={handlePushLocalToCloud}
             onSaveSettings={(next: SchoolSettings) =>
               saveGeneric(
                 'settings',
@@ -2080,8 +2294,7 @@ export function App() {
             onDeleteManagedUser={(id: string) => deleteGeneric('managedUsers', id)}
             onReconnectGoogle={() => void handleSignIn()}
             onNotify={notify}
-            isDemoMode={demoMode}
-            onResetDemo={() => void handleSeedDemo()}
+            onClearReportsOnly={handleClearReportsOnly}
             onClearAllData={handleClearAllData}
           />
         );
@@ -2239,7 +2452,7 @@ export function App() {
                 <p className="text-[11px] text-[#78909C] truncate">
                   {data.settings.schoolName} · TA {data.settings.activeAcademicYear}{' '}
                   {data.settings.activeSemester}
-                  {demoMode && data.settings.demoModeEnabled !== false ? ' · Mode Demo Lokal' : ''}
+                  {firebaseUser ? ' · Cloud Tersinkron' : ''}
                 </p>
               </div>
             </div>

@@ -55,7 +55,7 @@ export function createInitialDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapsho
       schoolEmail: 'admin@sditalikhlash.sch.id',
       schoolLogoUrl: '',
       geospatialLink: 'https://maps.google.com/?q=-6.2838,106.8451',
-      demoModeEnabled: true,
+      demoModeEnabled: false,
       activeAcademicYear: '2026/2027',
       activeSemester: 'Ganjil',
       arrivalCutoff: '07:00',
@@ -722,46 +722,16 @@ export function createCleanSchoolSnapshot(
   };
 }
 
-export function loadDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
+export function loadDemoSnapshot(ownerId = 'school_admin'): SchoolSnapshot {
   try {
-    const cleanMode = isCleanProductionMode();
     const raw = window.localStorage.getItem(DEMO_DATA_KEY);
     if (!raw) {
-      if (cleanMode) {
-        const clean = createCleanSchoolSnapshot(ownerId);
-        window.localStorage.setItem(DEMO_DATA_KEY, JSON.stringify(clean));
-        return clean;
-      }
-      const fresh = createInitialDemoSnapshot(ownerId);
-      fresh.managedUsers = syncMissingManagedAccounts(
-        fresh.students,
-        fresh.teachers,
-        fresh.managedUsers,
-        ownerId,
-      ).users;
-      fresh.managedUsers = syncDutySchedulesToManagedUsers(
-        fresh.dutySchedules,
-        fresh.teachers,
-        fresh.managedUsers,
-      ).users;
-      fresh.managedUsers = syncCoordinatorAssignmentsToManagedUsers(
-        fresh.teacherAssignments,
-        fresh.teachers,
-        fresh.managedUsers,
-      ).users;
-      const initialBackup = buildBackupRecord({
-        snapshot: fresh as unknown as Record<string, unknown>,
-        label: 'Backup Awal Sistem (Seed)',
-        type: 'Manual',
-        createdBy: 'Sistem Demo',
-        ownerId,
-      });
-      fresh.backups = [initialBackup];
-      window.localStorage.setItem(DEMO_DATA_KEY, JSON.stringify(fresh));
-      return fresh;
+      const clean = createCleanSchoolSnapshot(ownerId);
+      window.localStorage.setItem(DEMO_DATA_KEY, JSON.stringify(clean));
+      return clean;
     }
     const parsed = JSON.parse(raw) as Partial<SchoolSnapshot>;
-    const defaults = createInitialDemoSnapshot(ownerId);
+    const defaults = createCleanSchoolSnapshot(ownerId);
 
     const managedUsersSource =
       Array.isArray(parsed.managedUsers) && parsed.managedUsers.length > 0
@@ -790,10 +760,7 @@ export function loadDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
       settings: {
         ...defaults.settings,
         ...(parsed.settings || {}),
-        demoModeEnabled:
-          typeof parsed.settings?.demoModeEnabled === 'boolean'
-            ? parsed.settings.demoModeEnabled
-            : !cleanMode,
+        demoModeEnabled: false,
         reportTemplate: {
           ...DEFAULT_REPORT_TEMPLATE,
           ...(parsed.settings?.reportTemplate || {}),
@@ -806,52 +773,16 @@ export function loadDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
         },
       },
       managedUsers: normalizedUsers,
-      enrollmentHistory: Array.isArray(parsed.enrollmentHistory)
-        ? parsed.enrollmentHistory
-        : cleanMode
-          ? []
-          : defaults.enrollmentHistory,
-      promotionBatches: Array.isArray(parsed.promotionBatches)
-        ? parsed.promotionBatches
-        : cleanMode
-          ? []
-          : defaults.promotionBatches,
-      reportApprovals: Array.isArray(parsed.reportApprovals)
-        ? parsed.reportApprovals
-        : cleanMode
-          ? []
-          : defaults.reportApprovals,
-      teacherEvaluations: Array.isArray(parsed.teacherEvaluations)
-        ? parsed.teacherEvaluations
-        : cleanMode
-          ? []
-          : defaults.teacherEvaluations,
+      enrollmentHistory: Array.isArray(parsed.enrollmentHistory) ? parsed.enrollmentHistory : [],
+      promotionBatches: Array.isArray(parsed.promotionBatches) ? parsed.promotionBatches : [],
+      reportApprovals: Array.isArray(parsed.reportApprovals) ? parsed.reportApprovals : [],
+      teacherEvaluations: Array.isArray(parsed.teacherEvaluations) ? parsed.teacherEvaluations : [],
       backups: Array.isArray(parsed.backups) ? parsed.backups : [],
-      academicArchives: Array.isArray(parsed.academicArchives)
-        ? parsed.academicArchives
-        : cleanMode
-          ? []
-          : defaults.academicArchives,
-      lessonSchedules: Array.isArray(parsed.lessonSchedules)
-        ? parsed.lessonSchedules
-        : cleanMode
-          ? []
-          : defaults.lessonSchedules,
-      lessonAttendance: Array.isArray(parsed.lessonAttendance)
-        ? parsed.lessonAttendance
-        : cleanMode
-          ? []
-          : defaults.lessonAttendance,
-      programGroups: Array.isArray(parsed.programGroups)
-        ? parsed.programGroups
-        : cleanMode
-          ? []
-          : defaults.programGroups,
-      dutySchedules: Array.isArray(parsed.dutySchedules)
-        ? parsed.dutySchedules
-        : cleanMode
-          ? []
-          : defaults.dutySchedules,
+      academicArchives: Array.isArray(parsed.academicArchives) ? parsed.academicArchives : [],
+      lessonSchedules: Array.isArray(parsed.lessonSchedules) ? parsed.lessonSchedules : [],
+      lessonAttendance: Array.isArray(parsed.lessonAttendance) ? parsed.lessonAttendance : [],
+      programGroups: Array.isArray(parsed.programGroups) ? parsed.programGroups : [],
+      dutySchedules: Array.isArray(parsed.dutySchedules) ? parsed.dutySchedules : [],
     };
 
     // Reconcile Kelas/Rombel ↔ Penugasan Guru Kelas & sync Jadwal Piket + Koordinator into teacher accounts
@@ -884,18 +815,6 @@ export function loadDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
     );
     hydrated.managedUsers = coordSynced.users;
 
-    if (!cleanMode && hydrated.backups.length === 0) {
-      hydrated.backups = [
-        buildBackupRecord({
-          snapshot: hydrated as unknown as Record<string, unknown>,
-          label: 'Backup Otomatis Awal (Migrasi BAGIAN 29)',
-          type: 'Terjadwal',
-          createdBy: 'Sistem Demo',
-          ownerId,
-        }),
-      ];
-    }
-
     if (
       synced.addedCount > 0 ||
       dutySynced.changedCount > 0 ||
@@ -907,7 +826,7 @@ export function loadDemoSnapshot(ownerId = 'demo_admin'): SchoolSnapshot {
 
     return hydrated;
   } catch {
-    return createInitialDemoSnapshot(ownerId);
+    return createCleanSchoolSnapshot(ownerId);
   }
 }
 

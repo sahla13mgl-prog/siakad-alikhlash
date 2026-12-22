@@ -365,7 +365,7 @@ export function authenticateDemoUser(
   if (!demoEnabled) {
     return {
       ok: false,
-      error: `Mode demo sedang dinonaktifkan. Username "${usernameInput.trim()}" tidak ditemukan di akun terdaftar.`,
+      error: `Username "${usernameInput.trim()}" tidak ditemukan di akun terdaftar pada browser ini. Jika akun dibuat atau diubah di browser lain, klik "Hubungkan Cloud Firebase (Google)" untuk menyinkronkan data terbaru.`,
     };
   }
 

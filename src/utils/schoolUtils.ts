@@ -762,3 +762,82 @@ export function reconcileClassesAndAssignments(params: {
 
   return { classes, assignments, changedCount };
 }
+
+/**
+ * Collections deleted by "Hapus Data Laporan Saja".
+ * Strictly excludes Manajemen Pengguna (managedUsers) and all Buku Induk / master data
+ * (settings, teachers, teacherAssignments, dutySchedules, students, classes, subjects,
+ * academicYears, programGroups, lessonSchedules, enrollmentHistory, promotionBatches,
+ * documents, calendarEvents, academicArchives, backups).
+ */
+export const REPORT_ONLY_COLLECTIONS = [
+  'attendanceRecords',
+  'lessonAttendance',
+  'tahfizRecords',
+  'ummiRecords',
+  'diniyahRecords',
+  'grades',
+  'journals',
+  'dailyReports',
+  'incidents',
+  'assignments',
+  'monthlyReports',
+  'reportApprovals',
+  'teacherEvaluations',
+  'messages',
+  'notifications',
+] as const;
+
+export type ReportOnlyCollectionKey = (typeof REPORT_ONLY_COLLECTIONS)[number];
+
+export function clearReportsOnlyData<
+  T extends {
+    auditLogs: Array<{
+      id: string;
+      action: string;
+      module: string;
+      detail: string;
+      actorName: string;
+      actorEmail: string;
+      timestamp: string;
+      ownerId: string;
+    }>;
+  } & Partial<Record<ReportOnlyCollectionKey, unknown[]>>,
+>(
+  snapshot: T,
+  actorName: string,
+  actorEmail: string,
+  ownerId: string,
+  nowIso = new Date().toISOString(),
+): { snapshot: T; removedCount: number } {
+  let removedCount = 0;
+  const cleared: Record<string, unknown[]> = {};
+  for (const key of REPORT_ONLY_COLLECTIONS) {
+    const arr = snapshot[key];
+    if (Array.isArray(arr)) {
+      removedCount += arr.length;
+    }
+    cleared[key] = [];
+  }
+
+  const next = {
+    ...snapshot,
+    ...cleared,
+    auditLogs: [
+      {
+        id: `log_clear_reports_${Date.now().toString(36)}`,
+        action: 'CLEAR_REPORTS_ONLY',
+        module: 'Sistem',
+        detail: `Menghapus ${removedCount} data laporan/transaksi. Manajemen Pengguna & Buku Induk tetap aman.`,
+        actorName,
+        actorEmail,
+        timestamp: nowIso,
+        ownerId,
+      },
+      ...(snapshot.auditLogs || []),
+    ],
+  } as T;
+
+  return { snapshot: next, removedCount };
+}
+

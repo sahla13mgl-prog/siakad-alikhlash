@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Cloud,
+  CloudOff,
   ExternalLink,
   History,
   ImagePlus,
@@ -8,13 +11,10 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
-  ToggleLeft,
-  ToggleRight,
   Trash2,
-  AlertTriangle,
+  UploadCloud,
 } from 'lucide-react';
 import type { AuditLogItem, ManagedUser, SchoolSettings, Student, Subject } from '../types';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { UserManagementPanel } from '../components/UserManagementPanel';
 import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jpg';
 
@@ -28,14 +28,20 @@ interface SettingsViewProps {
   currentUserId: string;
   ownerId: string;
   accessToken: string | null;
+  cloudConnected?: boolean;
+  cloudEmail?: string | null;
+  cloudSyncing?: boolean;
+  lastCloudSyncAt?: string | null;
+  onConnectCloud?: () => Promise<void>;
+  onPullFromCloud?: () => Promise<void>;
+  onPushLocalToCloud?: () => Promise<void>;
   onSaveSettings: (next: SchoolSettings) => Promise<void>;
   onSaveManagedUser: (user: ManagedUser) => Promise<void>;
   onDeleteManagedUser: (id: string) => Promise<void>;
   onReconnectGoogle: () => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
-  isDemoMode?: boolean;
-  onResetDemo?: () => void;
-  onClearAllData?: () => void;
+  onClearReportsOnly?: () => Promise<void> | void;
+  onClearAllData?: () => Promise<void> | void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -48,20 +54,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUserId,
   ownerId,
   accessToken,
+  cloudConnected = false,
+  cloudEmail = null,
+  cloudSyncing = false,
+  lastCloudSyncAt = null,
+  onConnectCloud,
+  onPullFromCloud,
+  onPushLocalToCloud,
   onSaveSettings,
   onSaveManagedUser,
   onDeleteManagedUser,
   onReconnectGoogle,
   onNotify,
-  isDemoMode = false,
-  onResetDemo,
+  onClearReportsOnly,
   onClearAllData,
 }) => {
   const [form, setForm] = useState<SchoolSettings>({ ...settings });
   const [saving, setSaving] = useState(false);
-  const [togglingDemo, setTogglingDemo] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [showDisableDemoPrompt, setShowDisableDemoPrompt] = useState(false);
+  const [showClearReportsModal, setShowClearReportsModal] = useState(false);
+  const [clearReportsConfirmText, setClearReportsConfirmText] = useState('');
   const [showCleanModal, setShowCleanModal] = useState(false);
   const [cleanConfirmText, setCleanConfirmText] = useState('');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -73,45 +84,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const sortedLogs = [...auditLogs].sort((a, b) =>
     (b.timestamp || '').localeCompare(a.timestamp || ''),
   );
-
-  const demoEnabled = settings.demoModeEnabled !== false;
-
-  const applyDemoToggle = async (nextEnabled: boolean, alsoClearData = false) => {
-    setTogglingDemo(true);
-    try {
-      await onSaveSettings({
-        ...settings,
-        demoModeEnabled: nextEnabled,
-      });
-      if (!nextEnabled && alsoClearData && onClearAllData) {
-        onClearAllData();
-      } else {
-        onNotify(
-          nextEnabled
-            ? 'Mode Demo berhasil diaktifkan kembali.'
-            : 'Mode Demo dinonaktifkan. Hanya akun terdaftar di Manajemen Pengguna yang dapat masuk.',
-          'info',
-        );
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mengubah pengaturan mode demo.', 'error');
-    } finally {
-      setTogglingDemo(false);
-    }
-  };
-
-  const handleToggleDemoMode = async () => {
-    if (demoEnabled) {
-      // Prompt admin whether to also clear demo data so app opens clean & ready to use
-      if (onClearAllData) {
-        setShowDisableDemoPrompt(true);
-        return;
-      }
-      await applyDemoToggle(false, false);
-      return;
-    }
-    await applyDemoToggle(true, false);
-  };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -138,12 +110,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      // Preserve existing gradeWeights, classGradeWeights, and demoModeEnabled (managed in Pengaturan)
+      // Preserve existing gradeWeights and classGradeWeights; demo mode is permanently disabled
       await onSaveSettings({
         ...form,
         gradeWeights: settings.gradeWeights,
         classGradeWeights: settings.classGradeWeights,
-        demoModeEnabled: settings.demoModeEnabled !== false,
+        demoModeEnabled: false,
       });
       onNotify('Identitas sekolah, logo, lokasi, dan tahun ajaran berhasil disimpan.', 'success');
     } catch (err) {
@@ -204,7 +176,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     );
   }
 
-  // Strictly Pengaturan -> Mode Demo & Manajemen Pengguna (no Identitas Sekolah)
+  // Strictly Pengaturan -> Sinkronisasi Cloud, Manajemen Pengguna, & Pembersihan Data
   if (mode === 'settings') {
     return (
       <div className="space-y-5">
@@ -213,53 +185,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Pengaturan Sistem &amp; Manajemen Pengguna
           </h2>
           <p className="text-sm text-[#546E7A]">
-            Atur status Mode Demo aplikasi serta kelola akun siswa, guru (termasuk koordinator), koordinator, dan admin dalam satu tempat.
+            Sinkronkan data lintas browser dengan Firebase Firestore, kelola akun pengguna, atau bersihkan data laporan tanpa menghapus Buku Induk.
           </p>
         </div>
 
-        {/* Mode Demo Toggle & Reset Card (moved from Identitas Sekolah) */}
-        <div className="flex flex-col gap-3 rounded-xl border border-[#CFD8DC] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-semibold text-[#263238]">
-                Mode Demo Aplikasi:{' '}
-                <span className={demoEnabled ? 'text-[#2E7D32]' : 'text-[#546E7A]'}>
-                  {demoEnabled ? 'Aktif' : 'Nonaktif'}
+        {/* Sinkronisasi Cloud Firebase Lintas Browser */}
+        <div className="rounded-xl border border-[#CFD8DC] bg-white p-5 space-y-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-0.5">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#263238]">
+                {cloudConnected ? (
+                  <Cloud className="h-4 w-4 text-[#2E7D32]" />
+                ) : (
+                  <CloudOff className="h-4 w-4 text-[#78909C]" />
+                )}
+                Sinkronisasi Cloud Firebase:{' '}
+                <span className={cloudConnected ? 'text-[#2E7D32]' : 'text-[#E65100]'}>
+                  {cloudConnected ? 'Terhubung' : 'Lokal (Belum Terhubung Cloud)'}
                 </span>
               </p>
+              <p className="text-xs text-[#546E7A] max-w-2xl">
+                {cloudConnected
+                  ? `Seluruh perubahan data (termasuk akun pengguna, buku induk, nilai, & laporan) disinkronkan ke Firebase Firestore${cloudEmail ? ` (${cloudEmail})` : ''}${lastCloudSyncAt ? ` · Sinkron terakhir: ${new Date(lastCloudSyncAt).toLocaleString('id-ID')}` : ''}.`
+                  : 'Hubungkan akun Google Firebase sekolah agar perubahan data dan akun baru langsung tersinkronisasi di seluruh browser dan perangkat.'}
+              </p>
             </div>
-            <p className="text-xs text-[#546E7A] max-w-2xl">
-              Saat <strong>Aktif</strong>, tombol pilih cepat dan akun demo bawaan ditampilkan di halaman login. Saat <strong>Nonaktif</strong>, halaman login hanya menerima akun yang terdaftar di Manajemen Pengguna (guru, siswa, koordinator &amp; admin).
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={togglingDemo}
-              onClick={() => void handleToggleDemoMode()}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
-                demoEnabled
-                  ? 'border-[#66BB6A] bg-[#66BB6A]/10 text-[#1B5E20] hover:bg-[#66BB6A]/20'
-                  : 'border-[#CFD8DC] bg-[#F5F7FA] text-[#37474F] hover:bg-[#ECEFF1]'
-              }`}
-            >
-              {demoEnabled ? (
-                <ToggleRight className="h-4 w-4 text-[#2E7D32]" />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!cloudConnected ? (
+                onConnectCloud && (
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => void onConnectCloud()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#546E7A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#37474F] whitespace-nowrap disabled:opacity-60"
+                  >
+                    <Cloud className="h-3.5 w-3.5" />
+                    {cloudSyncing ? 'Menghubungkan...' : 'Hubungkan Cloud Firebase'}
+                  </button>
+                )
               ) : (
-                <ToggleLeft className="h-4 w-4 text-[#78909C]" />
+                <>
+                  {onPullFromCloud && (
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={() => void onPullFromCloud()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs font-medium text-[#37474F] hover:bg-[#F5F7FA] whitespace-nowrap disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                      Tarik dari Cloud
+                    </button>
+                  )}
+                  {onPushLocalToCloud && (
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={() => void onPushLocalToCloud()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#546E7A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#37474F] whitespace-nowrap disabled:opacity-60"
+                    >
+                      <UploadCloud className="h-3.5 w-3.5" />
+                      Kirim Data Lokal ke Cloud
+                    </button>
+                  )}
+                </>
               )}
-              {demoEnabled ? 'Nonaktifkan Demo' : 'Aktifkan Demo'}
-            </button>
-            {isDemoMode && onResetDemo && (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFD8DC] bg-white px-3.5 py-2 text-xs font-medium text-[#37474F] hover:bg-[#F5F7FA] whitespace-nowrap"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Reset Data Demo
-              </button>
-            )}
+            </div>
           </div>
         </div>
 
@@ -274,16 +264,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onNotify={onNotify}
         />
 
+        {/* Hapus Data Khusus Laporan (Manajemen Pengguna & Buku Induk Tetap Aman) */}
+        {onClearReportsOnly && (
+          <div className="flex flex-col gap-3 rounded-xl border border-[#FFB74D]/60 bg-[#FFF8E1]/60 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#E65100]">
+                <Trash2 className="h-4 w-4 shrink-0" />
+                Hapus Data Laporan Saja
+              </p>
+              <p className="text-xs text-[#546E7A] max-w-2xl">
+                Menghapus <strong>data laporan &amp; transaksi saja</strong> (absensi QR/mapel, setoran tahfiz, Ummi, diniyah, nilai akademik, jurnal, laporan harian, kejadian/kesiswaan, tugas, laporan bulanan, evaluasi guru, pesan &amp; notifikasi).{' '}
+                <strong>Manajemen Pengguna dan seluruh Buku Induk tetap aman dan tidak dihapus.</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setClearReportsConfirmText('');
+                setShowClearReportsModal(true);
+              }}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#E65100] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BF360C] whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hapus Data Laporan
+            </button>
+          </div>
+        )}
+
         {/* Zona Bersih / Reset Data Keseluruhan (Admin) */}
         {onClearAllData && (
           <div className="flex flex-col gap-3 rounded-xl border border-[#EF5350]/40 bg-[#FFEBEE]/30 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-0.5">
               <p className="flex items-center gap-2 text-sm font-semibold text-[#B71C1C]">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                Bersihkan Data untuk Penggunaan Nyata
+                Hapus Seluruh Data (Reset Bersih)
               </p>
               <p className="text-xs text-[#546E7A] max-w-2xl">
-                Menghapus seluruh data siswa, guru, kelas, nilai, absensi, tahfiz, Ummi, diniyah, jadwal, laporan, dan komunikasi agar aplikasi bersih dan siap digunakan. Akun Administrator tetap dipertahankan dan Mode Demo akan otomatis dinonaktifkan.
+                Menghapus seluruh data siswa, guru, kelas, nilai, absensi, tahfiz, Ummi, diniyah, jadwal, laporan, dan komunikasi agar aplikasi bersih sepenuhnya. Akun Administrator tetap dipertahankan.
               </p>
             </div>
             <button
@@ -295,68 +312,78 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#C62828] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B71C1C] whitespace-nowrap"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Hapus Seluruh Data (Reset Bersih)
+              Hapus Seluruh Data
             </button>
           </div>
         )}
 
-        <ConfirmDialog
-          open={confirmReset}
-          destructive
-          title="Reset Data Demo?"
-          description="Seluruh perubahan yang Anda buat selama mode demo lokal akan dikembalikan ke data contoh awal."
-          confirmLabel="Ya, Reset Data"
-          onCancel={() => setConfirmReset(false)}
-          onConfirm={() => {
-            setConfirmReset(false);
-            onResetDemo?.();
-          }}
-        />
-
-        {/* Prompt saat menonaktifkan Mode Demo */}
-        {showDisableDemoPrompt && (
+        {/* Modal Konfirmasi Hapus Data Laporan Saja */}
+        {showClearReportsModal && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#263238]/55 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#263238]/60 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Nonaktifkan Mode Demo"
+            aria-label="Konfirmasi Hapus Data Laporan Saja"
           >
-            <div className="w-full max-w-md rounded-xl border border-[#CFD8DC] bg-white p-5 shadow-2xl space-y-4">
-              <div className="space-y-1">
-                <h3 className="text-base font-semibold text-[#263238]">
-                  Nonaktifkan Mode Demo
-                </h3>
-                <p className="text-xs text-[#546E7A] leading-relaxed">
-                  Apakah Anda juga ingin membersihkan seluruh data contoh demo agar aplikasi langsung bersih dan siap digunakan untuk data sekolah asli?
-                </p>
+            <div className="w-full max-w-lg rounded-xl border border-[#FFB74D] bg-white p-5 shadow-2xl space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="rounded-lg bg-[#FFF3E0] p-2 text-[#E65100] shrink-0">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-base font-semibold text-[#E65100]">
+                    Hapus Data Khusus Laporan?
+                  </h3>
+                  <p className="text-xs text-[#546E7A] leading-relaxed">
+                    <strong>Yang akan dihapus:</strong> Absensi QR &amp; Mapel, Setoran Tahfiz, Metode Ummi, Diniyah, Nilai Akademik, Jurnal Pelajaran, Laporan Harian, Laporan Kejadian/Kesiswaan, Tugas Siswa, Laporan Bulanan Guru, Persetujuan Rapor, Evaluasi Guru, Pesan, dan Notifikasi.
+                  </p>
+                  <p className="text-xs text-[#1B5E20] leading-relaxed bg-[#E8F5E9] border border-[#A5D6A7] rounded-lg px-2.5 py-2">
+                    <strong>Tetap aman (tidak dihapus):</strong> Seluruh akun di{' '}
+                    <strong>Manajemen Pengguna</strong> serta seluruh data{' '}
+                    <strong>Buku Induk</strong> (Identitas Sekolah, Guru &amp; Penugasan, Jadwal Piket, Siswa, Kelas/Rombel, Halaqah Tahfiz &amp; Ummi, Mata Pelajaran, Jadwal Pelajaran, Tahun Ajaran, Riwayat Kenaikan Kelas, Dokumen, Kalender, dan Arsip/Backup).
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="clear-reports-confirm-input"
+                  className="block text-xs font-medium text-[#37474F]"
+                >
+                  Ketik <strong className="font-mono text-[#E65100]">HAPUS LAPORAN</strong> untuk mengonfirmasi:
+                </label>
+                <input
+                  id="clear-reports-confirm-input"
+                  type="text"
+                  value={clearReportsConfirmText}
+                  onChange={(e) => setClearReportsConfirmText(e.target.value)}
+                  placeholder="Ketik HAPUS LAPORAN"
+                  autoComplete="off"
+                  className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm font-mono uppercase text-[#263238] focus:border-[#E65100] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setShowDisableDemoPrompt(false);
-                    void applyDemoToggle(false, true);
+                    setShowClearReportsModal(false);
+                    setClearReportsConfirmText('');
                   }}
-                  className="w-full rounded-lg bg-[#C62828] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#B71C1C]"
-                >
-                  Nonaktifkan &amp; Bersihkan Data Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowDisableDemoPrompt(false);
-                    void applyDemoToggle(false, false);
-                  }}
-                  className="w-full rounded-lg border border-[#546E7A] bg-[#F5F7FA] px-4 py-2 text-xs font-semibold text-[#263238] hover:bg-[#ECEFF1]"
-                >
-                  Nonaktifkan Saja (Simpan Data Saat Ini)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDisableDemoPrompt(false)}
-                  className="w-full rounded-lg px-4 py-1.5 text-xs font-medium text-[#78909C] hover:bg-[#F5F7FA]"
+                  className="rounded-lg border border-[#CFD8DC] bg-white px-4 py-2 text-xs font-medium text-[#546E7A] hover:bg-[#F5F7FA]"
                 >
                   Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={clearReportsConfirmText.trim().toUpperCase() !== 'HAPUS LAPORAN'}
+                  onClick={() => {
+                    setShowClearReportsModal(false);
+                    setClearReportsConfirmText('');
+                    void onClearReportsOnly?.();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#E65100] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BF360C] disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Ya, Hapus Data Laporan
                 </button>
               </div>
             </div>

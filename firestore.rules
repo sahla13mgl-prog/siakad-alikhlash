@@ -274,5 +274,93 @@ service cloud.firestore {
       allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
       allow update, delete: if isAdmin() && isValidId(docId);
     }
+
+    match /managedUsers/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /enrollmentHistory/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /promotionBatches/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /reportApprovals/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /teacherEvaluations/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /backups/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /academicArchives/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /lessonSchedules/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /lessonAttendance/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /programGroups/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /dutySchedules/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(docId) && isValidBaseRecord(incoming());
+      allow update: if isVerified() && isValidId(docId) && isSameOwnerOnUpdate();
+      allow delete: if isVerified() && isValidId(docId) && (isOwner(existing().ownerId) || isAdmin());
+    }
   }
 }

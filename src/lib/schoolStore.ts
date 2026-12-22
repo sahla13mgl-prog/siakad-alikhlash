@@ -243,6 +243,63 @@ export function defaultSchoolSettings(ownerId: string): SchoolSettings {
   };
 }
 
+export const SYNCED_ARRAY_COLLECTIONS = [
+  'students',
+  'teachers',
+  'classes',
+  'subjects',
+  'academicYears',
+  'teacherAssignments',
+  'attendanceRecords',
+  'tahfizRecords',
+  'ummiRecords',
+  'diniyahRecords',
+  'grades',
+  'journals',
+  'dailyReports',
+  'incidents',
+  'assignments',
+  'monthlyReports',
+  'messages',
+  'notifications',
+  'documents',
+  'calendarEvents',
+  'auditLogs',
+  'managedUsers',
+  'enrollmentHistory',
+  'promotionBatches',
+  'reportApprovals',
+  'teacherEvaluations',
+  'backups',
+  'academicArchives',
+  'lessonSchedules',
+  'lessonAttendance',
+  'programGroups',
+  'dutySchedules',
+] as const;
+
+type SyncedArrayCollectionKey = (typeof SYNCED_ARRAY_COLLECTIONS)[number];
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function safeDocId(rawId: string): string {
+  return String(rawId || 'doc').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || 'doc';
+}
+
 export async function loadAllSchoolData(ownerId: string): Promise<SchoolSnapshot> {
   const [
     settingsList,
@@ -267,29 +324,51 @@ export async function loadAllSchoolData(ownerId: string): Promise<SchoolSnapshot
     documents,
     calendarEvents,
     auditLogs,
+    managedUsers,
+    enrollmentHistory,
+    promotionBatches,
+    reportApprovals,
+    teacherEvaluations,
+    backups,
+    academicArchives,
+    lessonSchedules,
+    lessonAttendance,
+    programGroups,
+    dutySchedules,
   ] = await Promise.all([
     listOwnedCollection<SchoolSettings>('settings', ownerId, 5),
-    listOwnedCollection<Student>('students', ownerId),
-    listOwnedCollection<Teacher>('teachers', ownerId),
-    listOwnedCollection<ClassRoom>('classes', ownerId),
-    listOwnedCollection<Subject>('subjects', ownerId),
-    listOwnedCollection<AcademicYear>('academicYears', ownerId),
-    listOwnedCollection<TeacherAssignment>('teacherAssignments', ownerId),
-    listOwnedCollection<AttendanceRecord>('attendanceRecords', ownerId, 200),
-    listOwnedCollection<TahfizRecord>('tahfizRecords', ownerId, 200),
-    listOwnedCollection<UmmiRecord>('ummiRecords', ownerId, 200),
-    listOwnedCollection<DiniyahRecord>('diniyahRecords', ownerId, 200),
-    listOwnedCollection<GradeRecord>('grades', ownerId, 200),
-    listOwnedCollection<LearningJournal>('journals', ownerId),
-    listOwnedCollection<DailyReport>('dailyReports', ownerId),
-    listOwnedCollection<IncidentRecord>('incidents', ownerId),
-    listOwnedCollection<AssignmentRecord>('assignments', ownerId),
-    listOwnedCollection<MonthlyReport>('monthlyReports', ownerId),
-    listOwnedCollection<SchoolMessage>('messages', ownerId),
-    listOwnedCollection<NotificationItem>('notifications', ownerId),
-    listOwnedCollection<LearningDocument>('documents', ownerId),
-    listOwnedCollection<CalendarEventItem>('calendarEvents', ownerId),
-    listOwnedCollection<AuditLogItem>('auditLogs', ownerId, 100),
+    listOwnedCollection<Student>('students', ownerId, 500),
+    listOwnedCollection<Teacher>('teachers', ownerId, 200),
+    listOwnedCollection<ClassRoom>('classes', ownerId, 100),
+    listOwnedCollection<Subject>('subjects', ownerId, 150),
+    listOwnedCollection<AcademicYear>('academicYears', ownerId, 50),
+    listOwnedCollection<TeacherAssignment>('teacherAssignments', ownerId, 250),
+    listOwnedCollection<AttendanceRecord>('attendanceRecords', ownerId, 500),
+    listOwnedCollection<TahfizRecord>('tahfizRecords', ownerId, 500),
+    listOwnedCollection<UmmiRecord>('ummiRecords', ownerId, 500),
+    listOwnedCollection<DiniyahRecord>('diniyahRecords', ownerId, 500),
+    listOwnedCollection<GradeRecord>('grades', ownerId, 500),
+    listOwnedCollection<LearningJournal>('journals', ownerId, 300),
+    listOwnedCollection<DailyReport>('dailyReports', ownerId, 300),
+    listOwnedCollection<IncidentRecord>('incidents', ownerId, 300),
+    listOwnedCollection<AssignmentRecord>('assignments', ownerId, 300),
+    listOwnedCollection<MonthlyReport>('monthlyReports', ownerId, 300),
+    listOwnedCollection<SchoolMessage>('messages', ownerId, 300),
+    listOwnedCollection<NotificationItem>('notifications', ownerId, 200),
+    listOwnedCollection<LearningDocument>('documents', ownerId, 250),
+    listOwnedCollection<CalendarEventItem>('calendarEvents', ownerId, 250),
+    listOwnedCollection<AuditLogItem>('auditLogs', ownerId, 150),
+    listOwnedCollection<ManagedUser>('managedUsers', ownerId, 500),
+    listOwnedCollection<EnrollmentHistoryRecord>('enrollmentHistory', ownerId, 400),
+    listOwnedCollection<PromotionBatchRecord>('promotionBatches', ownerId, 100),
+    listOwnedCollection<ReportCardApprovalRecord>('reportApprovals', ownerId, 300),
+    listOwnedCollection<TeacherEvaluationRecord>('teacherEvaluations', ownerId, 200),
+    listOwnedCollection<DatabaseBackupRecord>('backups', ownerId, 25),
+    listOwnedCollection<AcademicArchiveRecord>('academicArchives', ownerId, 50),
+    listOwnedCollection<LessonScheduleItem>('lessonSchedules', ownerId, 400),
+    listOwnedCollection<ProgramSessionAttendance>('lessonAttendance', ownerId, 500),
+    listOwnedCollection<ProgramGroup>('programGroups', ownerId, 150),
+    listOwnedCollection<DutyScheduleItem>('dutySchedules', ownerId, 150),
   ]);
 
   return {
@@ -315,19 +394,182 @@ export async function loadAllSchoolData(ownerId: string): Promise<SchoolSnapshot
     documents,
     calendarEvents,
     auditLogs,
-    managedUsers: [],
-    enrollmentHistory: [],
-    promotionBatches: [],
-    reportApprovals: [],
-    teacherEvaluations: [],
-    backups: [],
-    academicArchives: [],
-    lessonSchedules: [],
-    lessonAttendance: [],
-    programGroups: [],
-    dutySchedules: [],
+    managedUsers,
+    enrollmentHistory,
+    promotionBatches,
+    reportApprovals,
+    teacherEvaluations,
+    backups,
+    academicArchives,
+    lessonSchedules,
+    lessonAttendance,
+    programGroups,
+    dutySchedules,
   };
 }
+
+interface PendingBatchOp {
+  type: 'set' | 'delete';
+  col: string;
+  id: string;
+  data?: Record<string, unknown>;
+}
+
+async function commitBatchOps(ops: PendingBatchOp[]): Promise<void> {
+  const CHUNK = 400;
+  for (let i = 0; i < ops.length; i += CHUNK) {
+    const slice = ops.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    for (const op of slice) {
+      const ref = doc(db, op.col, op.id);
+      if (op.type === 'delete') {
+        batch.delete(ref);
+      } else if (op.data) {
+        batch.set(ref, op.data);
+      }
+    }
+    await batch.commit();
+  }
+}
+
+export async function pushSnapshotDiffToFirestore(
+  prev: SchoolSnapshot,
+  next: SchoolSnapshot,
+  ownerId: string,
+): Promise<number> {
+  const ops: PendingBatchOp[] = [];
+  const nowIso = new Date().toISOString();
+
+  // Settings diff
+  if (JSON.stringify(prev.settings) !== JSON.stringify(next.settings)) {
+    const settingsId = safeDocId(next.settings.id || `settings_${ownerId.slice(0, 12)}`);
+    ops.push({
+      type: 'set',
+      col: 'settings',
+      id: settingsId,
+      data: stripUndefinedDeep({
+        ...next.settings,
+        id: settingsId,
+        ownerId,
+        updatedAt: nowIso,
+      }) as Record<string, unknown>,
+    });
+  }
+
+  for (const col of SYNCED_ARRAY_COLLECTIONS) {
+    const prevList = (prev[col] ?? []) as Array<{ id: string }>;
+    const nextList = (next[col] ?? []) as Array<{ id: string }>;
+    const prevMap = new Map(prevList.map((item) => [item.id, JSON.stringify(item)]));
+    const nextIds = new Set(nextList.map((item) => item.id));
+
+    for (const item of nextList) {
+      const serialized = JSON.stringify(item);
+      // Skip oversized backup docs (> 750KB) to stay well under Firestore 1MB doc limit
+      if (col === 'backups' && serialized.length > 750_000) continue;
+      if (prevMap.get(item.id) !== serialized) {
+        const docId = safeDocId(item.id);
+        ops.push({
+          type: 'set',
+          col,
+          id: docId,
+          data: stripUndefinedDeep({
+            ...item,
+            id: docId,
+            ownerId,
+            updatedAt: nowIso,
+          }) as Record<string, unknown>,
+        });
+      }
+    }
+
+    // auditLogs rules restrict delete to admins; skip bulk delete for auditLogs
+    if (col !== 'auditLogs') {
+      for (const item of prevList) {
+        if (!nextIds.has(item.id)) {
+          ops.push({ type: 'delete', col, id: safeDocId(item.id) });
+        }
+      }
+    }
+  }
+
+  if (ops.length === 0) return 0;
+  try {
+    await commitBatchOps(ops);
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'snapshot_diff_sync');
+  }
+}
+
+export async function pushFullSnapshotToFirestore(
+  snapshot: SchoolSnapshot,
+  ownerId: string,
+): Promise<number> {
+  const ops: PendingBatchOp[] = [];
+  const nowIso = new Date().toISOString();
+  const settingsId = safeDocId(snapshot.settings.id || `settings_${ownerId.slice(0, 12)}`);
+
+  ops.push({
+    type: 'set',
+    col: 'settings',
+    id: settingsId,
+    data: stripUndefinedDeep({
+      ...snapshot.settings,
+      id: settingsId,
+      ownerId,
+      updatedAt: nowIso,
+    }) as Record<string, unknown>,
+  });
+
+  for (const col of SYNCED_ARRAY_COLLECTIONS) {
+    const list = (snapshot[col] ?? []) as Array<{ id: string }>;
+    for (const item of list) {
+      const serialized = JSON.stringify(item);
+      if (col === 'backups' && serialized.length > 750_000) continue;
+      const docId = safeDocId(item.id);
+      ops.push({
+        type: 'set',
+        col,
+        id: docId,
+        data: stripUndefinedDeep({
+          ...item,
+          id: docId,
+          ownerId,
+          updatedAt: nowIso,
+        }) as Record<string, unknown>,
+      });
+    }
+  }
+
+  if (ops.length === 0) return 0;
+  try {
+    await commitBatchOps(ops);
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'snapshot_full_sync');
+  }
+}
+
+export async function deleteAllInCollections(
+  collectionNames: readonly SyncedArrayCollectionKey[],
+  ownerId: string,
+): Promise<number> {
+  const ops: PendingBatchOp[] = [];
+  for (const col of collectionNames) {
+    const docs = await listOwnedCollection<{ id: string }>(col, ownerId, 500);
+    for (const d of docs) {
+      ops.push({ type: 'delete', col, id: safeDocId(d.id) });
+    }
+  }
+  if (ops.length === 0) return 0;
+  try {
+    await commitBatchOps(ops);
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'clear_collections');
+  }
+}
+
 
 // Explicitly user-triggered demonstration dataset (tagged & stored in Firestore)
 export async function seedDemoSchoolData(ownerId: string, actorName: string, actorEmail: string) {

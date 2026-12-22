@@ -128,6 +128,17 @@
     "/notifications/{notifId}": { "schema": "Notification", "description": "Notifikasi." },
     "/documents/{docId}": { "schema": "LearningDocument", "description": "Metadata dokumen pembelajaran." },
     "/calendarEvents/{eventId}": { "schema": "CalendarEvent", "description": "Agenda kalender akademik." },
-    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Log aktivitas sistem." }
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Log aktivitas sistem." },
+    "/managedUsers/{userId}": { "schema": "ManagedUser", "description": "Daftar akun pengguna aplikasi (guru, siswa, koordinator, admin)." },
+    "/enrollmentHistory/{recordId}": { "schema": "EnrollmentHistoryRecord", "description": "Riwayat kenaikan/kelulusan/mutasi siswa." },
+    "/promotionBatches/{batchId}": { "schema": "PromotionBatchRecord", "description": "Batch kenaikan kelas otomatis." },
+    "/reportApprovals/{approvalId}": { "schema": "ReportCardApprovalRecord", "description": "Persetujuan rapor terpadu." },
+    "/teacherEvaluations/{evalId}": { "schema": "TeacherEvaluationRecord", "description": "Evaluasi kinerja guru." },
+    "/backups/{backupId}": { "schema": "DatabaseBackupRecord", "description": "Metadata cadangan database." },
+    "/academicArchives/{archiveId}": { "schema": "AcademicArchiveRecord", "description": "Arsip akademik tahunan." },
+    "/lessonSchedules/{scheduleId}": { "schema": "LessonScheduleItem", "description": "Jadwal pelajaran per kelas." },
+    "/lessonAttendance/{attId}": { "schema": "ProgramSessionAttendance", "description": "Presensi sesi pelajaran/halaqah." },
+    "/programGroups/{groupId}": { "schema": "ProgramGroup", "description": "Kelompok halaqah Tahfiz & Metode Ummi." },
+    "/dutySchedules/{dutyId}": { "schema": "DutyScheduleItem", "description": "Jadwal piket guru harian." }
   }
 }
