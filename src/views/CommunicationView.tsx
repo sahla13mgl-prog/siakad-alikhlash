@@ -12,6 +12,7 @@ import {
 import type { SchoolMessage, SchoolSettings, Student, UserRole } from '../types';
 import { ROLE_LABELS } from '../types';
 import { isWithinCommunicationHours } from '../utils/academic';
+import type { TeacherMessageTarget } from '../utils/schoolUtils';
 import {
   listGoogleChatMessages,
   listGoogleChatSpaces,
@@ -24,6 +25,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 interface CommunicationViewProps {
   messages: SchoolMessage[];
   students: Student[];
+  groupTargets?: TeacherMessageTarget[];
   settings: SchoolSettings;
   actorName: string;
   activeRole: UserRole;
@@ -61,6 +63,7 @@ const CHAT_CONSOLE_URL =
 export const CommunicationView: React.FC<CommunicationViewProps> = ({
   messages,
   students,
+  groupTargets = [],
   settings,
   actorName,
   activeRole,
@@ -75,11 +78,13 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
     ? CATEGORIES
     : CATEGORIES.filter((c) => c !== 'Informasi Sekolah');
 
+  const defaultTargetValue = canBroadcastSchoolInfo
+    ? 'Seluruh Sekolah'
+    : groupTargets[0]?.value ?? students[0]?.name ?? 'Umum';
+
   const [tab, setTab] = useState<'internal' | 'google_chat'>('internal');
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
-  const [studentName, setStudentName] = useState(
-    canBroadcastSchoolInfo ? 'Seluruh Sekolah' : (students[0]?.name ?? 'Umum'),
-  );
+  const [studentName, setStudentName] = useState(defaultTargetValue);
   const [category, setCategory] = useState<SchoolMessage['category']>(
     getDefaultCategoryForRole(activeRole),
   );
@@ -88,19 +93,21 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<SchoolMessage | null>(null);
 
   useEffect(() => {
-    if (category === 'Informasi Sekolah') {
+    if (category === 'Informasi Sekolah' && canBroadcastSchoolInfo) {
       setStudentName('Seluruh Sekolah');
       return;
     }
+    const isGroupTarget = groupTargets.some((g) => g.value === studentName);
+    const isStudentTarget = students.some((s) => s.name === studentName);
     if (
-      students.length > 0 &&
       studentName !== 'Umum' &&
       studentName !== 'Seluruh Sekolah' &&
-      !students.some((s) => s.name === studentName)
+      !isGroupTarget &&
+      !isStudentTarget
     ) {
-      setStudentName(students[0].name);
+      setStudentName(groupTargets[0]?.value ?? students[0]?.name ?? 'Umum');
     }
-  }, [students, studentName, category]);
+  }, [students, groupTargets, studentName, category, canBroadcastSchoolInfo]);
 
   // Google Chat live state
   const [spaces, setSpaces] = useState<GChatSpace[]>([]);
@@ -130,29 +137,44 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
     setSending(true);
     try {
       const isBroadcast = category === 'Informasi Sekolah' && canBroadcastSchoolInfo;
+      const matchedGroup = !isBroadcast
+        ? groupTargets.find((g) => g.value === studentName)
+        : undefined;
       const effectiveTarget = isBroadcast ? 'Seluruh Sekolah' : (studentName || 'Umum');
-      const matchedStudent = students.find((s) => s.name === effectiveTarget);
-      await onSaveMessage({
+      const matchedStudent =
+        !isBroadcast && !matchedGroup ? students.find((s) => s.name === effectiveTarget) : undefined;
+      const payload: SchoolMessage = {
         id: `msg_${Date.now().toString(36)}`,
         threadId: isBroadcast
           ? 'thr_informasi_sekolah'
-          : `thr_${effectiveTarget.slice(0, 8).replace(/\s+/g, '_').toLowerCase() || 'umum'}`,
+          : matchedGroup
+            ? `thr_grp_${effectiveTarget.slice(0, 14).replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`
+            : `thr_${effectiveTarget.slice(0, 8).replace(/\s+/g, '_').toLowerCase() || 'umum'}`,
         studentName: effectiveTarget,
         category,
         isSchoolWide: isBroadcast,
-        targetClass: !isBroadcast ? matchedStudent?.className : undefined,
+        ...(matchedGroup?.targetClass
+          ? { targetClass: matchedGroup.targetClass }
+          : matchedStudent?.className
+            ? { targetClass: matchedStudent.className }
+            : {}),
+        ...(matchedGroup?.targetGroup ? { targetGroup: matchedGroup.targetGroup } : {}),
+        ...(matchedGroup?.targetProgram ? { targetProgram: matchedGroup.targetProgram } : {}),
         senderName: actorName,
         senderRole: ROLE_LABELS[activeRole],
         body: body.trim(),
         read: false,
         createdAt: new Date().toISOString(),
         ownerId: '',
-      });
+      };
+      await onSaveMessage(payload);
       setBody('');
       onNotify(
         isBroadcast
           ? 'Informasi Sekolah berhasil dikirim ke seluruh pengguna.'
-          : 'Pesan internal berhasil dikirim.',
+          : matchedGroup
+            ? `Pesan berhasil dikirim ke ${matchedGroup.label}.`
+            : 'Pesan internal berhasil dikirim.',
         'success',
       );
     } catch (err) {
@@ -298,10 +320,10 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
                 onChange={(e) => {
                   const nextCat = e.target.value as SchoolMessage['category'];
                   setCategory(nextCat);
-                  if (nextCat === 'Informasi Sekolah') {
+                  if (nextCat === 'Informasi Sekolah' && canBroadcastSchoolInfo) {
                     setStudentName('Seluruh Sekolah');
                   } else if (studentName === 'Seluruh Sekolah') {
-                    setStudentName(students[0]?.name ?? 'Umum');
+                    setStudentName(groupTargets[0]?.value ?? students[0]?.name ?? 'Umum');
                   }
                 }}
                 className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm text-[#263238]"
@@ -330,19 +352,41 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
                 />
               ) : (
                 <select
+                  aria-label="Tujuan pesan"
                   value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setStudentName(nextVal);
+                    const grp = groupTargets.find((g) => g.value === nextVal);
+                    if (grp) setCategory(grp.category);
+                  }}
                   className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm text-[#263238]"
                 >
-                  {activeRole !== 'orang_tua' && (
-                    <option value="Umum">Umum (Sesuai Lingkup Tugas)</option>
+                  {groupTargets.length > 0 && (
+                    <optgroup label="Kirim Massal ke Seluruh Siswa Binaan">
+                      {groupTargets.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   )}
-                  {students.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name} ({s.className})
-                    </option>
-                  ))}
+                  <optgroup label={groupTargets.length > 0 ? 'Siswa Tertentu' : 'Daftar Tujuan'}>
+                    {activeRole !== 'orang_tua' && groupTargets.length === 0 && (
+                      <option value="Umum">Umum (Sesuai Lingkup Tugas)</option>
+                    )}
+                    {students.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name} ({s.className})
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
+              )}
+              {groupTargets.some((g) => g.value === studentName) && (
+                <p className="mt-1 text-[11px] text-[#00695C]">
+                  Pesan akan diterima langsung oleh seluruh siswa/orang tua dalam kelompok ini.
+                </p>
               )}
             </div>
             <div>
@@ -424,6 +468,12 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
                             Informasi Sekolah
                           </span>
                         )}
+                        {!isAnnouncement && msg.targetProgram && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[#E0F2F1] px-2 py-0.5 text-[10px] font-semibold text-[#00695C]">
+                            <Megaphone className="h-3 w-3" />
+                            {msg.targetGroup || msg.studentName}
+                          </span>
+                        )}
                         <p className="text-sm font-semibold text-[#263238]">
                           {msg.senderName}{' '}
                           <span className="font-normal text-xs text-[#78909C]">
@@ -434,7 +484,9 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
                       <p className="text-xs text-[#546E7A] mt-0.5">
                         {isAnnouncement
                           ? 'Pengumuman untuk seluruh pengguna sekolah'
-                          : `Siswa: ${msg.studentName} · Kategori: ${msg.category}`}
+                          : msg.targetProgram
+                            ? `Tujuan: ${msg.studentName} · Kategori: ${msg.category}`
+                            : `Siswa: ${msg.studentName} · Kategori: ${msg.category}`}
                       </p>
                     </div>
                     <div className="flex items-center gap-1">

@@ -7,15 +7,20 @@ import {
   searchQuranSurahs,
 } from '../data/quranSurahs';
 import {
+  buildStudentTeacherHistory,
+  buildTeacherMessageTargets,
   buildWhatsAppCredentialsMessage,
   buildWhatsAppDirectUrl,
   buildWhatsAppUrl,
   clearDeletedProgramGroupFromStudents,
   ensureTeacherRoleForProgramGroup,
   filterMessagesForRole,
+  formatConciseHomeroomLabel,
+  getSupervisingTeachersForStudents,
   matchStudentsForPortal,
   normalizeIndonesianPhone,
   syncMissingManagedAccounts,
+  syncPrincipalToManagedUsers,
 } from './schoolUtils';
 import type { ManagedUser, SchoolMessage, Student, Teacher, TeacherAssignment } from '../types';
 
@@ -329,4 +334,271 @@ describe('ProgramGroup (Halaqah) synchronization helpers', () => {
     assert.equal(res.students[1].tahfizGroup, 'Halaqah B');
   });
 });
+
+describe('Supervising teachers and group broadcast communication', () => {
+  it('getSupervisingTeachersForStudents gathers homeroom, halaqah, schedule, and assignment teachers', () => {
+    const stu = makeStudent({ id: 's1', nis: '1', nisn: '001', name: 'Ali', className: 'Kelas 4A', tahfizGroup: 'Halaqah A', ummiGroup: 'Ummi 1' });
+    const classes = [
+      { id: 'c4a', name: 'Kelas 4A', level: '4', homeroomTeacher: 'Ustadzah Fatimah', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
+      { id: 'c5a', name: 'Kelas 5A', level: '5', homeroomTeacher: 'Ustadz Tidak Mengajar', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
+    ];
+    const groups = [
+      { id: 'g1', program: 'Tahfiz' as const, name: 'Halaqah A', teacherName: 'Ustadz Salman', studentIds: ['s1'], academicYear: '2026/2027', ownerId: 'd' },
+      { id: 'g2', program: 'Tahfiz' as const, name: 'Halaqah B', teacherName: 'Ustadz Zaid', studentIds: ['s9'], academicYear: '2026/2027', ownerId: 'd' },
+      { id: 'g3', program: 'Ummi' as const, name: 'Ummi 1', teacherName: 'Ustadzah Maryam', studentIds: ['s1'], academicYear: '2026/2027', ownerId: 'd' },
+    ];
+    const schedules = [
+      { id: 'sc1', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    ];
+    const teachers = getSupervisingTeachersForStudents({
+      students: [stu],
+      classes,
+      programGroups: groups,
+      teacherAssignments: [],
+      lessonSchedules: schedules,
+    });
+    assert.deepEqual(teachers.sort(), [
+      'Ustadz Bilal',
+      'Ustadz Salman',
+      'Ustadzah Fatimah',
+      'Ustadzah Maryam',
+    ]);
+  });
+
+  it('allows teachers to target all supervised students and filters parent inbox to supervising teachers only', () => {
+    const stu1 = makeStudent({ id: 's1', nis: '1', nisn: '001', name: 'Ali', className: 'Kelas 4A', tahfizGroup: 'Halaqah A' });
+    const stu2 = makeStudent({ id: 's2', nis: '2', nisn: '002', name: 'Umar', className: 'Kelas 4B', tahfizGroup: 'Halaqah A' });
+    const targets = buildTeacherMessageTargets({
+      activeRole: 'guru_tahfiz',
+      students: [stu1, stu2],
+      programGroups: [
+        { id: 'g1', program: 'Tahfiz', name: 'Halaqah A', teacherName: 'Ustadz Salman', studentIds: ['s1', 's2'], academicYear: '2026/2027', ownerId: 'd' },
+      ],
+    });
+    assert.equal(targets[0].value, 'Seluruh Siswa Halaqah Tahfiz');
+    assert.equal(targets[0].targetProgram, 'Tahfiz');
+
+    const msgs: SchoolMessage[] = [
+      {
+        id: 'broadcast_my_teacher',
+        threadId: 't_b1',
+        studentName: 'Seluruh Siswa Halaqah Tahfiz',
+        category: 'Tahfiz',
+        targetGroup: 'Seluruh Siswa Halaqah Tahfiz',
+        targetProgram: 'Tahfiz',
+        senderName: 'Ustadz Salman',
+        senderRole: 'Guru Tahfiz',
+        body: 'Besok murajaah juz 30.',
+        read: false,
+        createdAt: '2026-12-20T09:00:00Z',
+        ownerId: 'd',
+      },
+      {
+        id: 'broadcast_other_teacher',
+        threadId: 't_b2',
+        studentName: 'Seluruh Siswa Halaqah Tahfiz',
+        category: 'Tahfiz',
+        targetGroup: 'Seluruh Siswa Halaqah Tahfiz',
+        targetProgram: 'Tahfiz',
+        senderName: 'Ustadz Zaid',
+        senderRole: 'Guru Tahfiz',
+        body: 'Pesan halaqah lain.',
+        read: false,
+        createdAt: '2026-12-20T09:05:00Z',
+        ownerId: 'd',
+      },
+      {
+        id: 'direct_unrelated_teacher',
+        threadId: 't_d1',
+        studentName: 'Ali',
+        category: 'Akademik',
+        senderName: 'Ustadz Asing',
+        senderRole: 'Guru Mapel',
+        body: 'Seharusnya tidak muncul.',
+        read: false,
+        createdAt: '2026-12-20T09:10:00Z',
+        ownerId: 'd',
+      },
+    ];
+
+    const parentInbox = filterMessagesForRole({
+      messages: msgs,
+      activeRole: 'orang_tua',
+      actorName: 'Wali Ali',
+      scopedStudentNames: new Set(['ali']),
+      allowedTeacherNames: ['Ustadz Salman', 'Ustadzah Fatimah'],
+      studentClassNames: ['Kelas 4A'],
+      studentGroupNames: ['Halaqah A'],
+    });
+    assert.deepEqual(parentInbox.map((m) => m.id), ['broadcast_my_teacher']);
+  });
+});
+
+describe('formatConciseHomeroomLabel & buildStudentTeacherHistory', () => {
+  it('formats homeroom labels concisely', () => {
+    assert.equal(formatConciseHomeroomLabel('Kelas 1 Abu Bakar'), 'Wali Kelas 1');
+    assert.equal(formatConciseHomeroomLabel('Kelas 4A'), 'Wali Kelas 4A');
+    assert.equal(formatConciseHomeroomLabel('5B'), 'Wali Kelas 5B');
+  });
+
+  it('builds strictly concise supervising teacher labels scoped to the student', () => {
+    const stu = makeStudent({
+      id: 'stu_1',
+      name: 'Naila',
+      nis: '1001',
+      nisn: '001122',
+      classId: 'c1',
+      className: 'Kelas 1 Abu Bakar',
+      tahfizGroup: 'Halaqah A',
+      ummiGroup: 'Ummi Jilid 2',
+    });
+
+    const rows = buildStudentTeacherHistory({
+      student: stu,
+      classes: [
+        {
+          id: 'c1',
+          name: 'Kelas 1 Abu Bakar',
+          level: '1',
+          homeroomTeacher: 'Ustadzah Nur',
+          academicYear: '2026/2027',
+          capacity: 28,
+          room: 'R1',
+          ownerId: 'd',
+        },
+      ],
+      programGroups: [
+        {
+          id: 'pg_t1',
+          program: 'Tahfiz',
+          name: 'Halaqah A',
+          teacherName: 'Ustadz Salman',
+          academicYear: '2026/2027',
+          studentIds: ['stu_1'],
+          ownerId: 'd',
+        },
+        {
+          id: 'pg_t2',
+          program: 'Tahfiz',
+          name: 'Halaqah B',
+          teacherName: 'Ustadz Lain',
+          academicYear: '2026/2027',
+          studentIds: ['stu_999'],
+          ownerId: 'd',
+        },
+        {
+          id: 'pg_u1',
+          program: 'Ummi',
+          name: 'Ummi Jilid 2',
+          teacherName: 'Ustadzah Maryam',
+          academicYear: '2026/2027',
+          studentIds: ['stu_1'],
+          ownerId: 'd',
+        },
+      ],
+      teacherAssignments: [
+        {
+          id: 'ta_1',
+          teacherName: 'Ustadzah Nur',
+          roleType: 'guru_kelas',
+          selectedRoles: ['guru_umum'],
+          targetName: 'Wali Kelas 1 Abu Bakar',
+          academicYear: '2026/2027',
+          period: 'Ganjil',
+          active: true,
+          ownerId: 'd',
+        },
+      ],
+      lessonSchedules: [
+        {
+          id: 'ls_1',
+          day: 'Senin',
+          startTime: '07:30',
+          endTime: '08:15',
+          classId: 'c1',
+          className: 'Kelas 1 Abu Bakar',
+          subjectName: 'Fikih',
+          teacherName: 'Ustadz Fauzi',
+          room: 'R1',
+          academicYear: '2026/2027',
+          ownerId: 'd',
+        },
+        {
+          id: 'ls_2',
+          day: 'Selasa',
+          startTime: '08:00',
+          endTime: '09:00',
+          classId: 'c1',
+          className: 'Kelas 1 Abu Bakar',
+          subjectName: 'PJOK',
+          teacherName: 'Ustadz Budi',
+          room: 'Lapangan',
+          academicYear: '2026/2027',
+          ownerId: 'd',
+        },
+      ],
+      activeAcademicYear: '2026/2027',
+    });
+
+    const labels = rows.map((r) => `${r.teacherName} => ${r.roleLabel}`);
+    assert.ok(labels.includes('Ustadzah Nur => Wali Kelas 1'));
+    assert.ok(labels.includes('Ustadz Salman => Tahfiz'));
+    assert.ok(labels.includes('Ustadzah Maryam => Metode Ummi'));
+    assert.ok(labels.includes('Ustadz Fauzi => Diniyah: Fikih'));
+    assert.ok(labels.includes('Ustadz Budi => Guru PJOK'));
+    assert.ok(!labels.some((l) => l.includes('Ustadz Lain')));
+  });
+});
+
+describe('syncPrincipalToManagedUsers', () => {
+  it('assigns isPrincipal to selected teacher and revokes from previous principal without losing teaching roles', () => {
+    const teachers = [
+      makeTeacher({ id: 't1', name: 'Ustadz H. Abdullah', email: 'abdullah@sch.id' }),
+      makeTeacher({ id: 't2', name: 'Ustadzah Siti Rahmah', email: 'rahmah@sch.id' }),
+    ];
+    const users: ManagedUser[] = [
+      {
+        id: 'usr_t1',
+        username: 'abdullah',
+        password: '123',
+        displayName: 'Ustadz H. Abdullah',
+        email: 'abdullah@sch.id',
+        category: 'guru',
+        teacherAccesses: ['guru_umum'],
+        isPrincipal: true,
+        active: true,
+        ownerId: 'd',
+      },
+      {
+        id: 'usr_t2',
+        username: 'rahmah',
+        password: '123',
+        displayName: 'Ustadzah Siti Rahmah',
+        email: 'rahmah@sch.id',
+        category: 'guru',
+        teacherAccesses: ['guru_tahfiz'],
+        active: true,
+        ownerId: 'd',
+      },
+    ];
+
+    const res = syncPrincipalToManagedUsers({
+      principalTeacherId: 't2',
+      principalName: 'Ustadzah Siti Rahmah',
+      teachers,
+      users,
+    });
+
+    assert.equal(res.changedCount, 2);
+    const oldPrincipal = res.users.find((u) => u.id === 'usr_t1');
+    const newPrincipal = res.users.find((u) => u.id === 'usr_t2');
+    assert.equal(oldPrincipal?.isPrincipal, undefined);
+    assert.deepEqual(oldPrincipal?.teacherAccesses, ['guru_umum']);
+    assert.equal(newPrincipal?.isPrincipal, true);
+    assert.deepEqual(newPrincipal?.teacherAccesses, ['guru_tahfiz']);
+    assert.equal(res.matchedUser?.id, 'usr_t2');
+  });
+});
+
+
 

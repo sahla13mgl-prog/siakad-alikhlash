@@ -30,8 +30,14 @@ import {
   canModifyRecordWithin24Hours,
   getTeacherProgramGroups,
   getTeacherDiniyahClasses,
+  getTeacherDiniyahSubjects,
+  getTeacherAssignedClassesAllDays,
+  isPjokSubjectName,
+  detectScheduleConflict,
   formatDueDateTime,
+  formatIndonesianLongDate,
   matchesTeacherName,
+  resolveHomeroomTeacherForClass,
   resolveLiveTeacherSubjects,
   resolveDefaultTeacherForScheduleSubject,
   filterSchedulesForTeacherWorkspace,
@@ -674,4 +680,273 @@ test('filterSchedulesForTeacherWorkspace strictly excludes breaks and scopes by 
     ['6'],
   );
 });
+
+test('getTeacherDiniyahClasses onlyScheduledDay locks classes without schedule on that day', () => {
+  const classes = [
+    { id: 'c4a', name: 'Kelas 4A', level: '4', homeroomTeacher: 'A', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
+    { id: 'c5a', name: 'Kelas 5A', level: '5', homeroomTeacher: 'B', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
+  ];
+  const assignments = [
+    {
+      id: 'asg_din',
+      teacherId: 'tch_bilal',
+      teacherName: 'Ustadz Bilal',
+      roleType: 'guru_diniyah' as const,
+      selectedRoles: ['guru_diniyah' as const],
+      diniyahSubjects: ['Fiqih Ibadah', 'Aqidah'],
+      assignedClasses: ['Kelas 4A', 'Kelas 5A'],
+      targetName: 'Diniyah',
+      academicYear: '2026/2027',
+      period: 'Ganjil',
+      active: true,
+      ownerId: 'd',
+    },
+  ];
+  const schedules = [
+    { id: 'sc1', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  assert.deepEqual(
+    getTeacherDiniyahClasses('Ustadz Bilal', classes, assignments, schedules, 'Senin', {
+      teacherId: 'tch_bilal',
+      strict: true,
+      onlyScheduledDay: true,
+    }),
+    ['Kelas 4A'],
+  );
+  assert.deepEqual(
+    getTeacherDiniyahClasses('Ustadz Bilal', classes, assignments, schedules, 'Selasa', {
+      teacherId: 'tch_bilal',
+      strict: true,
+      onlyScheduledDay: true,
+    }),
+    [],
+  );
+  // All-days scoping for Data Master returns both assigned classes
+  assert.deepEqual(
+    getTeacherDiniyahClasses('Ustadz Bilal', classes, assignments, schedules, undefined, {
+      teacherId: 'tch_bilal',
+      strict: true,
+    }).sort(),
+    ['Kelas 4A', 'Kelas 5A'],
+  );
+});
+
+test('getTeacherDiniyahSubjects strictly returns assigned and scheduled subjects only', () => {
+  const assignments = [
+    {
+      id: 'asg_din',
+      teacherId: 'tch_bilal',
+      teacherName: 'Ustadz Bilal',
+      roleType: 'guru_diniyah' as const,
+      selectedRoles: ['guru_diniyah' as const],
+      diniyahSubjects: ['Fiqih Ibadah'],
+      assignedClasses: ['Kelas 4A'],
+      targetName: 'Diniyah',
+      academicYear: '2026/2027',
+      period: 'Ganjil',
+      active: true,
+      ownerId: 'd',
+    },
+  ];
+  const schedules = [
+    { id: 'sc1', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sc2', day: 'Selasa' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Tarikh', teacherName: 'Ustadz Lain', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  assert.deepEqual(
+    getTeacherDiniyahSubjects('Ustadz Bilal', assignments, schedules, {
+      teacherId: 'tch_bilal',
+      strict: true,
+    }),
+    ['Fiqih Ibadah'],
+  );
+  assert.deepEqual(
+    getTeacherDiniyahSubjects('Ustadz Tanpa Mapel', assignments, schedules, { strict: true }),
+    [],
+  );
+});
+
+test('getTeacherAssignedClassesAllDays strictly scopes guru_mapel and guru_diniyah', () => {
+  const classes = [
+    { id: 'c1', name: 'Kelas 4A', level: '4', homeroomTeacher: 'A', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
+    { id: 'c2', name: 'Kelas 4B', level: '4', homeroomTeacher: 'B', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
+    { id: 'c3', name: 'Kelas 5A', level: '5', homeroomTeacher: 'C', academicYear: '2026/2027', capacity: 25, room: 'R3', ownerId: 'd' },
+  ];
+  const assignments = [
+    {
+      id: 'a_m',
+      teacherId: 'tch_nur',
+      teacherName: 'Ustadzah Nur',
+      roleType: 'guru_mapel' as const,
+      selectedRoles: ['guru_mapel' as const],
+      assignedSubjects: ['Matematika'],
+      targetName: 'Mapel: Matematika',
+      academicYear: '2026/2027',
+      period: 'Ganjil',
+      active: true,
+      ownerId: 'd',
+    },
+  ];
+  const schedules = [
+    { id: 's1', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c1', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: 'Ustadzah Nur', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 's2', day: 'Rabu' as const, startTime: '09:00', endTime: '09:45', classId: 'c3', className: 'Kelas 5A', subjectName: 'Matematika', teacherName: '', room: 'R3', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 's3', day: 'Kamis' as const, startTime: '09:00', endTime: '09:45', classId: 'c2', className: 'Kelas 4B', subjectName: 'Bahasa Indonesia', teacherName: 'Ustadzah Lain', room: 'R2', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  assert.deepEqual(
+    getTeacherAssignedClassesAllDays({
+      role: 'guru_mapel',
+      teacherName: 'Ustadzah Nur',
+      teacherId: 'tch_nur',
+      classes,
+      assignments,
+      schedules,
+    }).sort(),
+    ['Kelas 4A', 'Kelas 5A'],
+  );
+  assert.deepEqual(
+    getTeacherAssignedClassesAllDays({
+      role: 'guru_mapel',
+      teacherName: 'Ustadz Kosong',
+      classes,
+      assignments,
+      schedules,
+    }),
+    [],
+  );
+});
+
+test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK only on the same grade level', () => {
+  const classes = [
+    { id: 'c4a', name: 'Kelas 4A', level: '4', homeroomTeacher: 'A', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
+    { id: 'c4b', name: 'Kelas 4B', level: '4', homeroomTeacher: 'B', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
+    { id: 'c5a', name: 'Kelas 5A', level: '5', homeroomTeacher: 'C', academicYear: '2026/2027', capacity: 25, room: 'R3', ownerId: 'd' },
+  ];
+  const existing = [
+    { id: 'sch_mtk', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: 'Ustadzah Nur', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sch_pjok4a', day: 'Selasa' as const, startTime: '07:30', endTime: '08:30', classId: 'c4a', className: 'Kelas 4A', subjectName: 'PJOK', teacherName: 'Ustadz Hadi', room: 'Lapangan', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sch_brk', day: 'Senin' as const, startTime: '09:30', endTime: '10:00', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Istirahat', teacherName: '', room: '-', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  assert.equal(isPjokSubjectName('PJOK'), true);
+  assert.equal(isPjokSubjectName('Penjaskes'), true);
+  assert.equal(isPjokSubjectName('Pendidikan Jasmani'), true);
+  assert.equal(isPjokSubjectName('Matematika'), false);
+
+  // Same subject overlap -> ERROR
+  const subjClash = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '08:15', endTime: '09:00', classId: 'c4b', className: 'Kelas 4B', subjectName: 'Matematika', teacherName: 'Ustadz Lain' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(subjClash.severity, 'error');
+
+  // Same teacher overlap -> ERROR
+  const tchClash = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '08:00', endTime: '08:45', classId: 'c5a', className: 'Kelas 5A', subjectName: 'IPAS', teacherName: 'Ustadzah Nur' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(tchClash.severity, 'error');
+
+  // PJOK same level (4A & 4B) -> WARNING (allowed with notification!)
+  const pjokSameLevel = detectScheduleConflict({
+    candidate: { day: 'Selasa', startTime: '07:45', endTime: '08:30', classId: 'c4b', className: 'Kelas 4B', subjectName: 'PJOK', teacherName: 'Ustadz Hadi' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(pjokSameLevel.severity, 'warning');
+  assert.match(pjokSameLevel.message, /jenjang/i);
+
+  // PJOK different level (4A & 5A) -> ERROR (blocked!)
+  const pjokDiffLevel = detectScheduleConflict({
+    candidate: { day: 'Selasa', startTime: '07:45', endTime: '08:30', classId: 'c5a', className: 'Kelas 5A', subjectName: 'PJOK', teacherName: 'Ustadz Hadi' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(pjokDiffLevel.severity, 'error');
+
+  // Non-overlapping time -> NONE
+  const okTime = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '08:45', endTime: '09:30', classId: 'c4b', className: 'Kelas 4B', subjectName: 'Matematika', teacherName: 'Ustadzah Nur' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(okTime.severity, 'none');
+
+  // Invalid time range (end <= start) -> ERROR
+  const badTime = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '09:00', endTime: '08:30', classId: 'c4b', className: 'Kelas 4B', subjectName: 'IPAS', teacherName: 'Ustadz Lain' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(badTime.severity, 'error');
+
+  // Editing self -> NONE
+  const selfEdit = detectScheduleConflict({
+    candidate: { id: 'sch_mtk', day: 'Senin', startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: 'Ustadzah Nur' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(selfEdit.severity, 'none');
+
+  // Break slots ignored -> NONE
+  const brkSlot = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '09:30', endTime: '10:00', classId: 'c4b', className: 'Kelas 4B', subjectName: 'Istirahat', teacherName: '' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(brkSlot.severity, 'none');
+});
+
+test('formatIndonesianLongDate formats ISO dates and preserves custom text', () => {
+  assert.equal(formatIndonesianLongDate('2026-12-23'), '23 Desember 2026');
+  assert.equal(formatIndonesianLongDate('2027-01-05'), '5 Januari 2027');
+  assert.equal(formatIndonesianLongDate(''), '');
+  assert.equal(formatIndonesianLongDate('23 Des 2026'), '23 Des 2026');
+});
+
+test('resolveHomeroomTeacherForClass prioritizes classes then assignments then fallback', () => {
+  const fromClass = resolveHomeroomTeacherForClass(
+    'Kelas 5 Utsman bin Affan',
+    [
+      {
+        id: 'c5',
+        name: 'Kelas 5 Utsman bin Affan',
+        level: '5',
+        homeroomTeacher: 'Ustadzah Siti Rahmah, S.Pd.',
+        academicYear: '2026/2027',
+        capacity: 26,
+        room: 'R-301',
+        ownerId: 'd',
+      },
+    ],
+    [],
+  );
+  assert.equal(fromClass, 'Ustadzah Siti Rahmah, S.Pd.');
+
+  const fromAssignment = resolveHomeroomTeacherForClass(
+    'Kelas 2B',
+    [],
+    [
+      {
+        id: 'ta1',
+        teacherName: 'Ustadz Hasan',
+        roleType: 'guru_kelas',
+        selectedRoles: ['guru_umum'],
+        targetName: 'Wali Kelas 2B',
+        academicYear: '2026/2027',
+        period: 'Ganjil',
+        active: true,
+        ownerId: 'd',
+      },
+    ],
+  );
+  assert.equal(fromAssignment, 'Ustadz Hasan');
+
+  assert.equal(resolveHomeroomTeacherForClass('Kelas 6C', [], []), 'Wali Kelas 6C');
+});
+
+
 

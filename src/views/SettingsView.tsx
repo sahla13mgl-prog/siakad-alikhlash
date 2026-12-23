@@ -14,7 +14,7 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import type { AuditLogItem, ManagedUser, SchoolSettings, Student, Subject } from '../types';
+import type { AuditLogItem, ManagedUser, SchoolSettings, Student, Subject, Teacher } from '../types';
 import { UserManagementPanel } from '../components/UserManagementPanel';
 import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jpg';
 
@@ -25,6 +25,7 @@ interface SettingsViewProps {
   managedUsers: ManagedUser[];
   students: Student[];
   subjects: Subject[];
+  teachers?: Teacher[];
   currentUserId: string;
   ownerId: string;
   accessToken: string | null;
@@ -52,6 +53,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   managedUsers,
   students,
   subjects,
+  teachers = [],
   currentUserId,
   ownerId,
   accessToken,
@@ -779,6 +781,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Catatan: Bobot penilaian (Tugas, Harian, Praktik, Ujian) diatur oleh masing-masing Guru Kelas melalui menu <strong>Akademik → Bobot Penilaian</strong>.
             </p>
           </div>
+        </div>
+
+        {/* Data Rapor & Penugasan Kepala Sekolah */}
+        <div className="space-y-4 border-t border-[#ECEFF1] pt-5">
+          <div>
+            <h3 className="text-sm font-semibold text-[#263238]">
+              Data Rapor &amp; Penugasan Kepala Sekolah
+            </h3>
+            <p className="text-xs text-[#546E7A]">
+              Terintegrasi langsung dengan Rapor Terpadu, Data Guru, dan hak akses Kepala Sekolah pada Manajemen Pengguna.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label
+                htmlFor="principal-teacher-select"
+                className="block text-xs font-medium text-[#37474F] mb-1"
+              >
+                Penugasan Kepala Sekolah (dari Data Guru)
+              </label>
+              <select
+                id="principal-teacher-select"
+                value={form.principalTeacherId || ''}
+                onChange={(e) => {
+                  const selectedId = e.target.value;
+                  const teacher = teachers.find((t) => t.id === selectedId);
+                  if (teacher) {
+                    setForm((prev) => ({
+                      ...prev,
+                      principalTeacherId: teacher.id,
+                      principalName: teacher.name,
+                      principalNip: teacher.nip || prev.principalNip || '',
+                    }));
+                  } else {
+                    setForm((prev) => ({
+                      ...prev,
+                      principalTeacherId: '',
+                    }));
+                  }
+                }}
+                className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-sm text-[#263238]"
+              >
+                <option value="">-- Pilih guru atau isi manual di bawah --</option>
+                {teachers
+                  .filter((t) => t.active !== false)
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                      {t.nip ? ` (NIP: ${t.nip})` : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="principal-name-input"
+                className="block text-xs font-medium text-[#37474F] mb-1"
+              >
+                Nama Kepala Sekolah
+              </label>
+              <input
+                id="principal-name-input"
+                type="text"
+                value={form.principalName ?? form.reportTemplate?.headmasterName ?? ''}
+                onChange={(e) => setForm({ ...form, principalName: e.target.value })}
+                placeholder="Ustadz H. Abdullah, M.Pd."
+                className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm text-[#263238]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="principal-nip-input"
+                className="block text-xs font-medium text-[#37474F] mb-1"
+              >
+                NIP Kepala Sekolah
+              </label>
+              <input
+                id="principal-nip-input"
+                type="text"
+                value={form.principalNip ?? form.reportTemplate?.headmasterNip ?? ''}
+                onChange={(e) => setForm({ ...form, principalNip: e.target.value })}
+                placeholder="19790101 200501 1 001"
+                className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm font-mono text-[#263238]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="report-city-input"
+                className="block text-xs font-medium text-[#37474F] mb-1"
+              >
+                Tempat / Kota Tanda Tangan Rapor
+              </label>
+              <input
+                id="report-city-input"
+                type="text"
+                value={form.reportCity ?? form.reportTemplate?.city ?? ''}
+                onChange={(e) => setForm({ ...form, reportCity: e.target.value })}
+                placeholder="Jakarta"
+                className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm text-[#263238]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="report-date-input"
+                className="block text-xs font-medium text-[#37474F] mb-1"
+              >
+                Tanggal Rapor
+              </label>
+              <input
+                id="report-date-input"
+                type="date"
+                value={form.reportDate ?? form.reportTemplate?.reportDate ?? ''}
+                onChange={(e) => setForm({ ...form, reportDate: e.target.value })}
+                className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-sm font-mono text-[#263238]"
+              />
+            </div>
+          </div>
+          <p className="rounded-lg border border-[#1565C0]/20 bg-[#E3F2FD]/60 px-3 py-2 text-[11px] text-[#0D47A1]">
+            Saat Anda menyimpan Identitas Sekolah, guru yang dipilih otomatis mendapatkan akses{' '}
+            <strong>Kepala Sekolah</strong> di Manajemen Pengguna dan seluruh rapor langsung
+            memakai nama, NIP, tempat, dan tanggal ini.
+          </p>
         </div>
 
         <div className="flex justify-end border-t border-[#ECEFF1] pt-4">

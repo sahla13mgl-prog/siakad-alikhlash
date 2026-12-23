@@ -22,6 +22,7 @@ import {
   UMMI_SESSIONS,
   WEEKDAY_COLUMNS,
   buildClassScheduleMatrix,
+  detectScheduleConflict,
   findDuplicateProgramStudents,
   getAvailableStudentsForProgramGroup,
   matchesTeacherName,
@@ -2094,6 +2095,26 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
               flashSuccess('Sel jadwal dikosongkan.');
               return;
             }
+            const effectiveSubject = nextSubject || existing?.subjectName || 'Pelajaran';
+            const conflict = detectScheduleConflict({
+              candidate: {
+                id: existing?.id,
+                day,
+                startTime: rowStart,
+                endTime: rowEnd,
+                classId: currentClass.id,
+                className: currentClass.name,
+                subjectName: effectiveSubject,
+                teacherName: nextTeacher,
+              },
+              existingSchedules: lessonSchedules,
+              classes,
+            });
+            if (conflict.severity === 'error') {
+              setFormError(conflict.message);
+              onNotify?.(conflict.message, 'error');
+              return;
+            }
             const id = existing?.id || makeId('sch');
             await onSaveDoc('lessonSchedules', id, {
               id,
@@ -2102,13 +2123,18 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
               endTime: rowEnd,
               classId: currentClass.id,
               className: currentClass.name,
-              subjectName: nextSubject || existing?.subjectName || 'Pelajaran',
+              subjectName: effectiveSubject,
               teacherName: nextTeacher,
               room: existing?.room || currentClass.room || '',
               academicYear: effectiveYear,
               ownerId: existing?.ownerId || currentClass.ownerId,
             });
-            flashSuccess(`Jadwal ${day} (${rowStart}–${rowEnd}) tersimpan.`);
+            if (conflict.severity === 'warning') {
+              onNotify?.(conflict.message, 'info');
+              flashSuccess(conflict.message);
+            } else {
+              flashSuccess(`Jadwal ${day} (${rowStart}–${rowEnd}) tersimpan.`);
+            }
           } catch (err) {
             setFormError(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.');
           } finally {
@@ -2121,9 +2147,39 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
           oldEnd: string,
           newStart: string,
           newEnd: string,
-        ) => {
-          if (!currentClass || !newStart || !newEnd) return;
+        ): Promise<boolean> => {
+          if (!currentClass || !newStart || !newEnd) return false;
+          setFormError(null);
           const row = mergedRows.find((r) => r.startTime === oldStart && r.endTime === oldEnd);
+          const warnings: string[] = [];
+          if (row) {
+            for (const day of WEEKDAY_COLUMNS) {
+              const item = row.cells[day];
+              if (!item) continue;
+              const conflict = detectScheduleConflict({
+                candidate: {
+                  id: item.id,
+                  day,
+                  startTime: newStart,
+                  endTime: newEnd,
+                  classId: item.classId || currentClass.id,
+                  className: item.className || currentClass.name,
+                  subjectName: item.subjectName,
+                  teacherName: item.teacherName,
+                },
+                existingSchedules: lessonSchedules,
+                classes,
+              });
+              if (conflict.severity === 'error') {
+                setFormError(conflict.message);
+                onNotify?.(conflict.message, 'error');
+                return false;
+              }
+              if (conflict.severity === 'warning') {
+                warnings.push(conflict.message);
+              }
+            }
+          }
           setExtraTimeSlots((prev) =>
             prev.map((sl) =>
               sl.startTime === oldStart && sl.endTime === oldEnd
@@ -2142,8 +2198,14 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                 });
               }
             }
-            flashSuccess(`Waktu diubah menjadi ${newStart}–${newEnd}.`);
+            if (warnings.length > 0) {
+              onNotify?.(warnings[0], 'info');
+              flashSuccess(warnings[0]);
+            } else {
+              flashSuccess(`Waktu diubah menjadi ${newStart}–${newEnd}.`);
+            }
           }
+          return true;
         };
 
         const handleDeleteRow = async (startTime: string, endTime: string) => {
@@ -2249,14 +2311,17 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                                 type="time"
                                 defaultValue={row.startTime}
                                 aria-label={`Jam mulai ${row.startTime}`}
-                                onBlur={(e) => {
-                                  if (e.target.value && e.target.value !== row.startTime) {
-                                    void handleTimeChange(
+                                onBlur={async (e) => {
+                                  const input = e.currentTarget;
+                                  const nextVal = input.value;
+                                  if (nextVal && nextVal !== row.startTime) {
+                                    const ok = await handleTimeChange(
                                       row.startTime,
                                       row.endTime,
-                                      e.target.value,
+                                      nextVal,
                                       row.endTime,
                                     );
+                                    if (!ok) input.value = row.startTime;
                                   }
                                 }}
                                 className="w-full rounded border border-[#CFD8DC] bg-white px-1.5 py-1 font-mono text-[11px]"
@@ -2266,14 +2331,17 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                                 type="time"
                                 defaultValue={row.endTime}
                                 aria-label={`Jam selesai ${row.endTime}`}
-                                onBlur={(e) => {
-                                  if (e.target.value && e.target.value !== row.endTime) {
-                                    void handleTimeChange(
+                                onBlur={async (e) => {
+                                  const input = e.currentTarget;
+                                  const nextVal = input.value;
+                                  if (nextVal && nextVal !== row.endTime) {
+                                    const ok = await handleTimeChange(
                                       row.startTime,
                                       row.endTime,
                                       row.startTime,
-                                      e.target.value,
+                                      nextVal,
                                     );
+                                    if (!ok) input.value = row.endTime;
                                   }
                                 }}
                                 className="w-full rounded border border-[#CFD8DC] bg-white px-1.5 py-1 font-mono text-[11px]"
@@ -2287,14 +2355,46 @@ export const MasterStaffView: React.FC<MasterStaffViewProps> = ({
                               cell?.subjectName === "Tahfiz Al-Qur'an" ||
                               cell?.subjectName === 'Metode Ummi';
                             const isBreak = /\b(istirahat|ishoma|break)\b/i.test(cell?.subjectName || '');
+                            const cellConflict = cell
+                              ? detectScheduleConflict({
+                                  candidate: {
+                                    id: cell.id,
+                                    day,
+                                    startTime: row.startTime,
+                                    endTime: row.endTime,
+                                    classId: currentClass.id,
+                                    className: currentClass.name,
+                                    subjectName: cell.subjectName,
+                                    teacherName: cell.teacherName,
+                                  },
+                                  existingSchedules: lessonSchedules,
+                                  classes,
+                                })
+                              : null;
                             return (
                               <td
                                 key={day}
                                 className={`px-2 py-2.5 align-top border-r border-[#CFD8DC] ${
-                                  isTahfizOrUmmi ? 'bg-[#ECEFF1]/40' : ''
+                                  cellConflict?.severity === 'error'
+                                    ? 'bg-[#FFEBEE]/70'
+                                    : cellConflict?.severity === 'warning'
+                                      ? 'bg-[#FFF8E1]/80'
+                                      : isTahfizOrUmmi
+                                        ? 'bg-[#ECEFF1]/40'
+                                        : ''
                                 } ${savingCellKey === cellKey ? 'opacity-60' : ''}`}
                               >
                                 <div className="space-y-1.5">
+                                  {cellConflict?.severity === 'warning' && (
+                                    <p className="rounded bg-[#FFB74D]/25 px-1.5 py-0.5 text-[9px] font-semibold text-[#E65100]">
+                                      PJOK bersamaan (1 jenjang)
+                                    </p>
+                                  )}
+                                  {cellConflict?.severity === 'error' && (
+                                    <p className="rounded bg-[#EF5350]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#C62828]">
+                                      Jadwal bentrok!
+                                    </p>
+                                  )}
                                   <select
                                     aria-label={`Mapel ${day} ${row.startTime}`}
                                     value={cell?.subjectName ?? ''}

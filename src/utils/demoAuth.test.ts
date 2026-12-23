@@ -203,4 +203,18 @@ test('buildAutoTeacherAccount and buildAutoStudentAccount apply default password
     demoEnabled: false,
   });
   assert.equal(blockedDemoFallback.ok, false);
+
+  const blockedNonPrincipal = authenticateDemoUser('budi', 'alikhlash1', 'kepala_sekolah', [teacherAcc], {
+    demoEnabled: false,
+  });
+  assert.equal(blockedNonPrincipal.ok, false);
+
+  const principalTeacher = { ...teacherAcc, isPrincipal: true };
+  const allowedPrincipal = authenticateDemoUser('budi', 'alikhlash1', 'kepala_sekolah', [principalTeacher], {
+    demoEnabled: false,
+  });
+  assert.equal(allowedPrincipal.ok, true);
+  assert.equal(allowedPrincipal.profile?.activeRole, 'kepala_sekolah');
+  assert.ok(allowedPrincipal.profile?.roles.includes('kepala_sekolah'));
+  assert.ok(allowedPrincipal.profile?.roles.includes('guru_tahfiz'));
 });

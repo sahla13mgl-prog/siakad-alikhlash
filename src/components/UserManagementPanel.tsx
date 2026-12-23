@@ -315,6 +315,9 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
         : {}),
       scheduleNote: editing.scheduleNote?.trim() || '',
       active: editing.active,
+      ...(editing.category !== 'admin' && editing.category !== 'siswa' && editing.isPrincipal
+        ? { isPrincipal: true }
+        : {}),
       mustChangePassword: Boolean(editing.mustChangePassword),
       ownerId: editing.ownerId || ownerId,
       updatedAt: new Date().toISOString(),
@@ -528,6 +531,11 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       <td className="p-3 align-top">
                         {u.category === 'guru' ? (
                           <div className="flex flex-wrap gap-1 mb-1">
+                            {u.isPrincipal && (
+                              <span className="rounded border border-[#1565C0]/30 bg-[#E3F2FD] px-1.5 py-0.5 text-[10px] font-semibold text-[#0D47A1]">
+                                Kepala Sekolah
+                              </span>
+                            )}
                             {teacherAccesses.map((acc) => (
                               <span
                                 key={acc}
@@ -538,7 +546,14 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                             ))}
                           </div>
                         ) : (
-                          <p className="font-medium text-[#37474F]">{getManagedUserSummary(u)}</p>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {u.isPrincipal && u.category !== 'admin' && (
+                              <span className="rounded border border-[#1565C0]/30 bg-[#E3F2FD] px-1.5 py-0.5 text-[10px] font-semibold text-[#0D47A1]">
+                                Kepala Sekolah
+                              </span>
+                            )}
+                            <p className="font-medium text-[#37474F]">{getManagedUserSummary(u)}</p>
+                          </div>
                         )}
                         <p className="text-[11px] text-[#78909C]">
                           {modCount} modul diizinkan
@@ -926,7 +941,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#37474F]">
                   <input
                     type="checkbox"
@@ -945,6 +960,18 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   />
                   Wajib ganti password saat login berikutnya
                 </label>
+                {editing.category !== 'admin' && editing.category !== 'siswa' && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#0D47A1]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editing.isPrincipal)}
+                      onChange={(e) =>
+                        setEditing({ ...editing, isPrincipal: e.target.checked })
+                      }
+                    />
+                    Penugasan Kepala Sekolah
+                  </label>
+                )}
               </div>
 
               {/* Live Combined Module Access Preview */}

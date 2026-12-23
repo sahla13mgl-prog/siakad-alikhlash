@@ -3,7 +3,9 @@ import {
   type ClassRoom,
   type CoordinatorRole,
   type DutyScheduleItem,
+  type LessonScheduleItem,
   type ManagedUser,
+  type ProgramGroup,
   type SchoolMessage,
   type Student,
   type Teacher,
@@ -216,16 +218,285 @@ export function isSchoolWideMessage(msg: Pick<SchoolMessage, 'category' | 'isSch
   return Boolean(msg.isSchoolWide) || msg.category === 'Informasi Sekolah';
 }
 
+export interface TeacherMessageTarget {
+  value: string;
+  label: string;
+  category: SchoolMessage['category'];
+  targetClass?: string;
+  targetGroup?: string;
+  targetProgram?: SchoolMessage['targetProgram'];
+  isBroadcast: boolean;
+}
+
+export function getSupervisingTeachersForStudents(params: {
+  students: Student[];
+  classes: ClassRoom[];
+  programGroups: ProgramGroup[];
+  teacherAssignments: TeacherAssignment[];
+  lessonSchedules: LessonScheduleItem[];
+}): string[] {
+  const { students, classes, programGroups, teacherAssignments, lessonSchedules } = params;
+  const teacherSet = new Map<string, string>();
+  const addTeacher = (name?: string) => {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!teacherSet.has(key)) teacherSet.set(key, trimmed);
+  };
+
+  const studentIds = new Set(students.map((s) => s.id));
+  const studentClassLower = new Set(
+    students.map((s) => (s.className || '').trim().toLowerCase()).filter(Boolean),
+  );
+  const studentTahfizGroups = new Set(
+    students.map((s) => (s.tahfizGroup || '').trim().toLowerCase()).filter(Boolean),
+  );
+  const studentUmmiGroups = new Set(
+    students.map((s) => (s.ummiGroup || '').trim().toLowerCase()).filter(Boolean),
+  );
+
+  // 1. Homeroom teachers
+  classes.forEach((cls) => {
+    if (studentClassLower.has(cls.name.trim().toLowerCase())) {
+      addTeacher(cls.homeroomTeacher);
+    }
+  });
+
+  // 2. Program group teachers (Tahfiz & Ummi)
+  programGroups.forEach((grp) => {
+    const grpLower = grp.name.trim().toLowerCase();
+    const hasMember =
+      grp.studentIds.some((sid) => studentIds.has(sid)) ||
+      (grp.program === 'Tahfiz' && studentTahfizGroups.has(grpLower)) ||
+      (grp.program === 'Ummi' && studentUmmiGroups.has(grpLower));
+    if (hasMember) addTeacher(grp.teacherName);
+  });
+
+  // 3. Lesson schedule teachers (Diniyah & Mapel & Homeroom)
+  lessonSchedules.forEach((sch) => {
+    if (studentClassLower.has((sch.className || '').trim().toLowerCase())) {
+      addTeacher(sch.teacherName);
+    }
+  });
+
+  // 4. Active teacher assignments covering the student's class
+  teacherAssignments.forEach((asg) => {
+    if (asg.active === false) return;
+    if (
+      asg.homeroomClassName &&
+      studentClassLower.has(asg.homeroomClassName.trim().toLowerCase())
+    ) {
+      addTeacher(asg.teacherName);
+      return;
+    }
+    if (
+      asg.assignedClasses?.some((c) => studentClassLower.has(c.trim().toLowerCase()))
+    ) {
+      addTeacher(asg.teacherName);
+    }
+  });
+
+  return Array.from(teacherSet.values());
+}
+
+export function buildTeacherMessageTargets(params: {
+  activeRole: UserRole;
+  students: Student[];
+  programGroups?: ProgramGroup[];
+  homeroomClassName?: string;
+  diniyahClasses?: string[];
+  mapelClasses?: string[];
+}): TeacherMessageTarget[] {
+  const {
+    activeRole,
+    students,
+    programGroups = [],
+    homeroomClassName,
+    diniyahClasses = [],
+    mapelClasses = [],
+  } = params;
+  const targets: TeacherMessageTarget[] = [];
+
+  if (activeRole === 'guru_tahfiz') {
+    if (students.length > 0 || programGroups.length > 0) {
+      targets.push({
+        value: 'Seluruh Siswa Halaqah Tahfiz',
+        label: `Seluruh Siswa Halaqah Tahfiz (${students.length} siswa)`,
+        category: 'Tahfiz',
+        targetGroup: 'Seluruh Siswa Halaqah Tahfiz',
+        targetProgram: 'Tahfiz',
+        isBroadcast: true,
+      });
+    }
+    if (programGroups.length > 1) {
+      programGroups.forEach((g) => {
+        const gLower = g.name.trim().toLowerCase();
+        const cnt = students.filter(
+          (s) =>
+            g.studentIds.includes(s.id) ||
+            (s.tahfizGroup || '').trim().toLowerCase() === gLower,
+        ).length;
+        targets.push({
+          value: `Halaqah: ${g.name}`,
+          label: `Halaqah ${g.name} (${cnt} siswa)`,
+          category: 'Tahfiz',
+          targetGroup: g.name,
+          targetProgram: 'Tahfiz',
+          isBroadcast: true,
+        });
+      });
+    }
+    return targets;
+  }
+
+  if (activeRole === 'guru_ummi') {
+    if (students.length > 0 || programGroups.length > 0) {
+      targets.push({
+        value: 'Seluruh Siswa Metode Ummi',
+        label: `Seluruh Siswa Metode Ummi (${students.length} siswa)`,
+        category: 'Metode Ummi',
+        targetGroup: 'Seluruh Siswa Metode Ummi',
+        targetProgram: 'Ummi',
+        isBroadcast: true,
+      });
+    }
+    if (programGroups.length > 1) {
+      programGroups.forEach((g) => {
+        const gLower = g.name.trim().toLowerCase();
+        const cnt = students.filter(
+          (s) =>
+            g.studentIds.includes(s.id) ||
+            (s.ummiGroup || '').trim().toLowerCase() === gLower,
+        ).length;
+        targets.push({
+          value: `Kelompok Ummi: ${g.name}`,
+          label: `Kelompok ${g.name} (${cnt} siswa)`,
+          category: 'Metode Ummi',
+          targetGroup: g.name,
+          targetProgram: 'Ummi',
+          isBroadcast: true,
+        });
+      });
+    }
+    return targets;
+  }
+
+  if (activeRole === 'guru_diniyah') {
+    const clsList = Array.from(new Set(diniyahClasses.filter(Boolean)));
+    if (students.length > 0) {
+      targets.push({
+        value: 'Seluruh Siswa Diniyah',
+        label: `Seluruh Siswa Diniyah yang Diampu (${students.length} siswa)`,
+        category: 'Diniyah',
+        targetGroup: 'Seluruh Siswa Diniyah',
+        targetProgram: 'Diniyah',
+        isBroadcast: true,
+      });
+    }
+    clsList.forEach((cls) => {
+      const clsLabel = cls.trim().toLowerCase().startsWith('kelas ') ? cls.trim() : `Kelas ${cls.trim()}`;
+      const cnt = students.filter(
+        (s) => s.className.toLowerCase() === cls.toLowerCase(),
+      ).length;
+      targets.push({
+        value: `Seluruh Siswa ${clsLabel} (Diniyah)`,
+        label: `Seluruh Siswa ${clsLabel} (${cnt} siswa)`,
+        category: 'Diniyah',
+        targetClass: cls,
+        targetGroup: clsLabel,
+        targetProgram: 'Diniyah',
+        isBroadcast: true,
+      });
+    });
+    return targets;
+  }
+
+  if (activeRole === 'guru_kelas' && homeroomClassName) {
+    const clsLabel = homeroomClassName.trim().toLowerCase().startsWith('kelas ')
+      ? homeroomClassName.trim()
+      : `Kelas ${homeroomClassName.trim()}`;
+    targets.push({
+      value: `Seluruh Siswa ${clsLabel}`,
+      label: `Seluruh Siswa ${clsLabel} (${students.length} siswa)`,
+      category: 'Akademik',
+      targetClass: homeroomClassName,
+      targetGroup: clsLabel,
+      targetProgram: 'Kelas',
+      isBroadcast: true,
+    });
+    return targets;
+  }
+
+  if (activeRole === 'guru_mapel') {
+    const clsList = Array.from(new Set(mapelClasses.filter(Boolean)));
+    if (students.length > 0) {
+      targets.push({
+        value: 'Seluruh Siswa Diampu',
+        label: `Seluruh Siswa yang Diampu (${students.length} siswa)`,
+        category: 'Akademik',
+        targetGroup: 'Seluruh Siswa Diampu',
+        targetProgram: 'Mapel',
+        isBroadcast: true,
+      });
+    }
+    if (clsList.length > 1) {
+      clsList.forEach((cls) => {
+        const clsLabel = cls.trim().toLowerCase().startsWith('kelas ') ? cls.trim() : `Kelas ${cls.trim()}`;
+        const cnt = students.filter(
+          (s) => s.className.toLowerCase() === cls.toLowerCase(),
+        ).length;
+        targets.push({
+          value: `Seluruh Siswa ${clsLabel}`,
+          label: `Seluruh Siswa ${clsLabel} (${cnt} siswa)`,
+          category: 'Akademik',
+          targetClass: cls,
+          targetGroup: clsLabel,
+          targetProgram: 'Mapel',
+          isBroadcast: true,
+        });
+      });
+    }
+    return targets;
+  }
+
+  return targets;
+}
+
 export function filterMessagesForRole(params: {
   messages: SchoolMessage[];
   activeRole: UserRole;
   actorName: string;
   scopedStudentNames: Set<string>;
   diniyahClasses?: string[];
+  mapelClasses?: string[];
+  allowedTeacherNames?: string[];
+  studentClassNames?: string[];
+  studentGroupNames?: string[];
+  programGroupNames?: string[];
 }): SchoolMessage[] {
-  const { messages, activeRole, actorName, scopedStudentNames, diniyahClasses = [] } = params;
+  const {
+    messages,
+    activeRole,
+    actorName,
+    scopedStudentNames,
+    diniyahClasses = [],
+    mapelClasses = [],
+    allowedTeacherNames,
+    studentClassNames = [],
+    studentGroupNames = [],
+    programGroupNames = [],
+  } = params;
   const actorLower = (actorName || '').trim().toLowerCase();
-  const diniyahClassSet = new Set(diniyahClasses.map((c) => c.trim().toLowerCase()));
+  const diniyahClassSet = new Set(diniyahClasses.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const mapelClassSet = new Set(mapelClasses.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const stuClassSet = new Set(studentClassNames.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const stuGroupSet = new Set(studentGroupNames.map((g) => g.trim().toLowerCase()).filter(Boolean));
+  const myProgGroupSet = new Set(programGroupNames.map((g) => g.trim().toLowerCase()).filter(Boolean));
+
+  const senderIsAllowedTeacher = (senderName: string): boolean => {
+    if (!allowedTeacherNames) return true;
+    return allowedTeacherNames.some((t) => matchesTeacherName(t, senderName));
+  };
 
   if (activeRole === 'administrator' || activeRole === 'kepala_sekolah') {
     return messages;
@@ -236,41 +507,67 @@ export function filterMessagesForRole(params: {
     if (isSchoolWideMessage(msg)) return true;
 
     const targetName = (msg.studentName || '').trim().toLowerCase();
+    const targetClassLower = (msg.targetClass || '').trim().toLowerCase();
+    const targetGroupLower = (msg.targetGroup || '').trim().toLowerCase();
     const isOwnMessage = actorLower && (msg.senderName || '').trim().toLowerCase() === actorLower;
     if (isOwnMessage) return true;
 
     if (activeRole === 'orang_tua') {
-      return Boolean(targetName && scopedStudentNames.has(targetName));
+      // Strictly filter by supervising teachers when provided
+      if (!senderIsAllowedTeacher(msg.senderName || '')) return false;
+      // Direct message to this student
+      if (targetName && scopedStudentNames.has(targetName)) return true;
+      // Class broadcast to this student's class
+      if (targetClassLower && stuClassSet.has(targetClassLower)) return true;
+      // Specific halaqah/group broadcast matching this student's group
+      if (targetGroupLower && stuGroupSet.has(targetGroupLower)) return true;
+      // General program broadcast from this student's supervising teacher
+      if (
+        msg.targetProgram &&
+        (targetName.startsWith('seluruh siswa') || targetGroupLower.startsWith('seluruh siswa'))
+      ) {
+        return true;
+      }
+      return false;
     }
 
     if (activeRole === 'guru_kelas') {
-      return Boolean(targetName && scopedStudentNames.has(targetName));
+      if (targetName && scopedStudentNames.has(targetName)) return true;
+      if (targetClassLower && mapelClassSet.has(targetClassLower)) return true;
+      if (targetClassLower && stuClassSet.has(targetClassLower)) return true;
+      return false;
     }
 
     if (activeRole === 'guru_tahfiz') {
-      return (
-        msg.category === 'Tahfiz' &&
-        (scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName))
-      );
+      if (msg.category !== 'Tahfiz') return false;
+      if (targetGroupLower && myProgGroupSet.has(targetGroupLower)) return true;
+      return scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName);
     }
 
     if (activeRole === 'guru_ummi') {
-      return (
-        msg.category === 'Metode Ummi' &&
-        (scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName))
-      );
+      if (msg.category !== 'Metode Ummi') return false;
+      if (targetGroupLower && myProgGroupSet.has(targetGroupLower)) return true;
+      return scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName);
     }
 
     if (activeRole === 'guru_diniyah') {
       if (msg.category !== 'Diniyah') return false;
-      if (msg.targetClass && diniyahClassSet.size > 0) {
-        return diniyahClassSet.has(msg.targetClass.trim().toLowerCase());
+      if (targetClassLower && diniyahClassSet.size > 0) {
+        return diniyahClassSet.has(targetClassLower);
       }
-      return scopedStudentNames.size === 0 || !targetName || scopedStudentNames.has(targetName);
+      if (targetName && scopedStudentNames.has(targetName)) return true;
+      return diniyahClassSet.size === 0 && scopedStudentNames.size === 0 && !targetName;
     }
 
     if (activeRole === 'guru_mapel') {
-      return msg.category === 'Akademik' || msg.category === 'Konsultasi' || msg.category === 'Kehadiran';
+      const catOk =
+        msg.category === 'Akademik' || msg.category === 'Konsultasi' || msg.category === 'Kehadiran';
+      if (!catOk) return false;
+      if (targetClassLower && mapelClassSet.size > 0) {
+        return mapelClassSet.has(targetClassLower);
+      }
+      if (targetName && scopedStudentNames.has(targetName)) return true;
+      return mapelClassSet.size === 0 && scopedStudentNames.size === 0;
     }
 
     if (activeRole === 'koordinator_tahfiz') {
@@ -1165,4 +1462,368 @@ export function clearDeletedProgramGroupFromStudents(
     return s;
   });
   return { students: nextStudents, changedStudents };
+}
+
+/**
+ * Synchronizes the Principal ("Kepala Sekolah") assignment from Identitas Sekolah
+ * into ManagedUser accounts without overwriting the teacher's existing teaching roles.
+ * Removes `isPrincipal` from any previous non-admin principal account when reassigned.
+ */
+export function syncPrincipalToManagedUsers(params: {
+  principalTeacherId?: string;
+  principalName?: string;
+  teachers: Teacher[];
+  users: ManagedUser[];
+  nowIso?: string;
+}): {
+  users: ManagedUser[];
+  changedUsers: ManagedUser[];
+  changedCount: number;
+  matchedUser?: ManagedUser;
+} {
+  const {
+    principalTeacherId = '',
+    principalName = '',
+    teachers,
+    users,
+    nowIso = new Date().toISOString(),
+  } = params;
+
+  const cleanTeacherId = principalTeacherId.trim();
+  const cleanName = principalName.trim();
+  const targetTeacher =
+    (cleanTeacherId ? teachers.find((t) => t.id === cleanTeacherId) : undefined) ||
+    (cleanName ? teachers.find((t) => matchesTeacherName(t.name, cleanName)) : undefined);
+
+  let matchedUserId: string | null = null;
+  if (targetTeacher) {
+    const byId = users.find((u) => u.id === `usr_${targetTeacher.id}`);
+    const byEmail =
+      !byId && targetTeacher.email
+        ? users.find(
+            (u) => u.email.trim().toLowerCase() === targetTeacher.email.trim().toLowerCase(),
+          )
+        : undefined;
+    const byName =
+      !byId && !byEmail
+        ? users.find(
+            (u) =>
+              u.category !== 'siswa' &&
+              u.category !== 'admin' &&
+              matchesTeacherName(u.displayName, targetTeacher.name),
+          )
+        : undefined;
+    const resolved = byId || byEmail || byName;
+    if (resolved && resolved.category !== 'siswa' && resolved.category !== 'admin') {
+      matchedUserId = resolved.id;
+    }
+  } else if (cleanName) {
+    const byName = users.find(
+      (u) =>
+        u.category !== 'siswa' &&
+        u.category !== 'admin' &&
+        matchesTeacherName(u.displayName, cleanName),
+    );
+    if (byName) matchedUserId = byName.id;
+  }
+
+  const changedUsers: ManagedUser[] = [];
+  let matchedUser: ManagedUser | undefined;
+
+  const nextUsers = users.map((u) => {
+    if (u.category === 'admin' || u.category === 'siswa') return u;
+    const shouldBePrincipal = Boolean(matchedUserId && u.id === matchedUserId);
+    const currentlyPrincipal = Boolean(u.isPrincipal);
+    if (shouldBePrincipal === currentlyPrincipal) {
+      if (shouldBePrincipal) matchedUser = u;
+      return u;
+    }
+    const updated: ManagedUser = {
+      ...u,
+      updatedAt: nowIso,
+    };
+    if (shouldBePrincipal) {
+      updated.isPrincipal = true;
+      matchedUser = updated;
+    } else {
+      delete updated.isPrincipal;
+    }
+    changedUsers.push(updated);
+    return updated;
+  });
+
+  return {
+    users: nextUsers,
+    changedUsers,
+    changedCount: changedUsers.length,
+    matchedUser,
+  };
+}
+
+export interface StudentTeacherHistoryRow {
+  key: string;
+  teacherName: string;
+  roleLabel: string;
+  academicYear: string;
+}
+
+/**
+ * Formats a class name concisely for Buku Induk teacher history:
+ * e.g. "Kelas 1 Abu Bakar" -> "Wali Kelas 1", "Kelas 4A" -> "Wali Kelas 4A".
+ */
+export function formatConciseHomeroomLabel(className: string): string {
+  const clean = (className || '').trim();
+  if (!clean) return 'Wali Kelas';
+  const match = clean.match(/kelas\s*(\d+\s*[A-Za-z]?)\b/i);
+  if (match) {
+    return `Wali Kelas ${match[1].replace(/\s+/g, '')}`;
+  }
+  const numOnly = clean.match(/^(\d+\s*[A-Za-z]?)\b/);
+  if (numOnly) {
+    return `Wali Kelas ${numOnly[1].replace(/\s+/g, '')}`;
+  }
+  return `Wali ${clean}`;
+}
+
+function isSubjectDiniyah(subjectName: string): boolean {
+  const lower = (subjectName || '').trim().toLowerCase();
+  if (!lower) return false;
+  return /\b(fiqih|fikih|aqidah|akidah|akhlak|bahasa arab|b\.\s*arab|arab|sirah|siroh|tarikh|tauhid|adab|hadits|hadist|tajwid|diniyah)\b/.test(
+    lower,
+  );
+}
+
+function isSubjectTahfizOrUmmi(subjectName: string): 'tahfiz' | 'ummi' | null {
+  const lower = (subjectName || '').trim().toLowerCase();
+  if (/\b(tahfiz|tahfidz|hafalan|halaqah)\b/.test(lower)) return 'tahfiz';
+  if (/\bummi\b/.test(lower)) return 'ummi';
+  return null;
+}
+
+function isSubjectBreak(subjectName: string): boolean {
+  const lower = (subjectName || '').trim().toLowerCase();
+  return /\b(istirahat|ishoma|break|rehat|makan siang|sholat dhuhur|shalat dhuhur)\b/.test(lower);
+}
+
+/**
+ * Builds the concise teacher supervision history for a student's Buku Induk Digital.
+ * Output role labels are strictly concise (e.g. "Wali Kelas 1", "Diniyah: Fikih",
+ * "Tahfiz", "Metode Ummi", "Guru PJOK").
+ */
+export function buildStudentTeacherHistory(params: {
+  student: Student;
+  classes: ClassRoom[];
+  programGroups: ProgramGroup[];
+  teacherAssignments: TeacherAssignment[];
+  lessonSchedules: LessonScheduleItem[];
+  activeAcademicYear: string;
+  activeClasses?: Set<string>;
+  yearFilter?: string;
+}): StudentTeacherHistoryRow[] {
+  const {
+    student,
+    classes,
+    programGroups,
+    teacherAssignments,
+    lessonSchedules,
+    activeAcademicYear,
+    yearFilter = 'ALL',
+  } = params;
+
+  const classSet = new Set<string>(
+    params.activeClasses && params.activeClasses.size > 0
+      ? Array.from(params.activeClasses)
+      : [student.className],
+  );
+  if (student.className) classSet.add(student.className);
+  const classListLower = Array.from(classSet).map((c) => c.trim().toLowerCase()).filter(Boolean);
+
+  const rows: StudentTeacherHistoryRow[] = [];
+  const seen = new Set<string>();
+  const pushRow = (teacherName: string, roleLabel: string, academicYear: string) => {
+    const cleanTeacher = (teacherName || '').trim();
+    const cleanRole = (roleLabel || '').trim();
+    const cleanYear = (academicYear || activeAcademicYear).trim();
+    if (!cleanTeacher || !cleanRole) return;
+    if (yearFilter !== 'ALL' && cleanYear !== yearFilter) return;
+    const key = `${cleanTeacher.toLowerCase()}||${cleanRole.toLowerCase()}||${cleanYear}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push({ key, teacherName: cleanTeacher, roleLabel: cleanRole, academicYear: cleanYear });
+  };
+
+  // 1. Homeroom teacher(s) from classes & active teacherAssignments
+  classSet.forEach((clsName) => {
+    const matchedClass = classes.find(
+      (c) => c.name.trim().toLowerCase() === clsName.trim().toLowerCase(),
+    );
+    const label = formatConciseHomeroomLabel(clsName);
+    if (matchedClass?.homeroomTeacher?.trim()) {
+      pushRow(
+        matchedClass.homeroomTeacher,
+        label,
+        matchedClass.academicYear || activeAcademicYear,
+      );
+    }
+    teacherAssignments.forEach((ta) => {
+      if (ta.active === false) return;
+      const roles = getEffectiveAssignmentRoles(ta);
+      if (!roles.includes('guru_umum')) return;
+      const targetLower = (ta.targetName || '').trim().toLowerCase();
+      const clsLower = clsName.trim().toLowerCase();
+      if (
+        targetLower === clsLower ||
+        targetLower === `wali ${clsLower}` ||
+        targetLower === `wali kelas ${clsLower.replace(/^kelas\s+/i, '')}` ||
+        (clsLower && targetLower.includes(clsLower))
+      ) {
+        pushRow(ta.teacherName, label, ta.academicYear || activeAcademicYear);
+      }
+    });
+  });
+
+  // 2. Tahfiz & Metode Ummi strictly from the student's OWN halaqah group
+  const studentGroupNames = new Set<string>(
+    [student.tahfizGroup, student.ummiGroup]
+      .map((v) => (v || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  programGroups.forEach((g) => {
+    const gNameLower = g.name.trim().toLowerCase();
+    const isMember =
+      studentGroupNames.has(gNameLower) ||
+      (Array.isArray(g.studentIds) && g.studentIds.includes(student.id)) ||
+      (student.tahfizGroup &&
+        g.program === 'Tahfiz' &&
+        student.tahfizGroup.trim().toLowerCase().includes(gNameLower)) ||
+      (student.ummiGroup &&
+        g.program === 'Ummi' &&
+        student.ummiGroup.trim().toLowerCase().includes(gNameLower));
+    if (!isMember || !g.teacherName?.trim()) return;
+    pushRow(
+      g.teacherName,
+      g.program === 'Tahfiz' ? 'Tahfiz' : 'Metode Ummi',
+      g.academicYear || activeAcademicYear,
+    );
+  });
+
+  // Fallback for Tahfiz/Ummi from teacherAssignments if group matched by name
+  if (student.tahfizGroup || student.ummiGroup) {
+    teacherAssignments.forEach((ta) => {
+      if (ta.active === false) return;
+      const roles = getEffectiveAssignmentRoles(ta);
+      const targetLower = (ta.targetName || '').trim().toLowerCase();
+      if (
+        roles.includes('guru_tahfiz') &&
+        student.tahfizGroup &&
+        (targetLower.includes(student.tahfizGroup.trim().toLowerCase()) ||
+          student.tahfizGroup.trim().toLowerCase().includes(targetLower))
+      ) {
+        pushRow(ta.teacherName, 'Tahfiz', ta.academicYear || activeAcademicYear);
+      }
+      if (
+        roles.includes('guru_ummi') &&
+        student.ummiGroup &&
+        (targetLower.includes(student.ummiGroup.trim().toLowerCase()) ||
+          student.ummiGroup.trim().toLowerCase().includes(targetLower))
+      ) {
+        pushRow(ta.teacherName, 'Metode Ummi', ta.academicYear || activeAcademicYear);
+      }
+    });
+  }
+
+  // 3. Diniyah & Mapel teachers teaching this student's class (from lessonSchedules)
+  const diniyahSubjectsByTeacher = new Map<string, { name: string; subjects: Set<string>; year: string }>();
+  const mapelSubjectsByTeacher = new Map<string, { name: string; subjects: Set<string>; year: string }>();
+
+  lessonSchedules.forEach((slot) => {
+    const slotClsLower = (slot.className || '').trim().toLowerCase();
+    if (!classListLower.includes(slotClsLower)) return;
+    const subj = (slot.subjectName || '').trim();
+    const tch = (slot.teacherName || '').trim();
+    if (!subj || !tch || isSubjectBreak(subj)) return;
+    const year = slot.academicYear || activeAcademicYear;
+    const progKind = isSubjectTahfizOrUmmi(subj);
+    if (progKind === 'tahfiz') {
+      pushRow(tch, 'Tahfiz', year);
+      return;
+    }
+    if (progKind === 'ummi') {
+      pushRow(tch, 'Metode Ummi', year);
+      return;
+    }
+    const key = `${tch.toLowerCase()}||${year}`;
+    if (isSubjectDiniyah(subj)) {
+      const entry = diniyahSubjectsByTeacher.get(key) ?? {
+        name: tch,
+        subjects: new Set<string>(),
+        year,
+      };
+      entry.subjects.add(subj);
+      diniyahSubjectsByTeacher.set(key, entry);
+    } else {
+      const entry = mapelSubjectsByTeacher.get(key) ?? {
+        name: tch,
+        subjects: new Set<string>(),
+        year,
+      };
+      entry.subjects.add(subj);
+      mapelSubjectsByTeacher.set(key, entry);
+    }
+  });
+
+  // Also include Diniyah / Mapel assignments scoped to this student's class when not already in schedules
+  teacherAssignments.forEach((ta) => {
+    if (ta.active === false) return;
+    const roles = getEffectiveAssignmentRoles(ta);
+    const targetLower = (ta.targetName || '').trim().toLowerCase();
+    const targetMatchesClass = classListLower.some(
+      (c) => targetLower === c || targetLower.includes(c),
+    );
+    const targetIsGlobal =
+      !targetLower ||
+      targetLower.includes('semua kelas') ||
+      targetLower.includes('lintas kelas') ||
+      targetLower.includes('seluruh kelas');
+    const year = ta.academicYear || activeAcademicYear;
+    const key = `${ta.teacherName.trim().toLowerCase()}||${year}`;
+
+    if (roles.includes('guru_diniyah') && (targetMatchesClass || targetIsGlobal)) {
+      const entry = diniyahSubjectsByTeacher.get(key) ?? {
+        name: ta.teacherName,
+        subjects: new Set<string>(),
+        year,
+      };
+      (ta.assignedSubjects ?? []).forEach((s) => {
+        if (s.trim()) entry.subjects.add(s.trim());
+      });
+      diniyahSubjectsByTeacher.set(key, entry);
+    }
+
+    if (roles.includes('guru_mapel') && (targetMatchesClass || targetIsGlobal)) {
+      const entry = mapelSubjectsByTeacher.get(key) ?? {
+        name: ta.teacherName,
+        subjects: new Set<string>(),
+        year,
+      };
+      (ta.assignedSubjects ?? []).forEach((s) => {
+        if (s.trim()) entry.subjects.add(s.trim());
+      });
+      mapelSubjectsByTeacher.set(key, entry);
+    }
+  });
+
+  diniyahSubjectsByTeacher.forEach((entry) => {
+    const subjList = Array.from(entry.subjects);
+    const label = subjList.length > 0 ? `Diniyah: ${subjList.join(', ')}` : 'Diniyah';
+    pushRow(entry.name, label, entry.year);
+  });
+
+  mapelSubjectsByTeacher.forEach((entry) => {
+    const subjList = Array.from(entry.subjects);
+    const label = subjList.length > 0 ? `Guru ${subjList.join(', ')}` : 'Guru Mapel';
+    pushRow(entry.name, label, entry.year);
+  });
+
+  return rows;
 }

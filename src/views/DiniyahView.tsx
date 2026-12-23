@@ -29,6 +29,8 @@ interface DiniyahViewProps {
   incidents?: IncidentRecord[];
   sessionAttendance?: ProgramSessionAttendance[];
   classes?: string[];
+  assignedSubjects?: string[];
+  assignedClasses?: string[];
   teacherName: string;
   readOnly?: boolean;
   isAdmin?: boolean;
@@ -65,6 +67,8 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
   incidents = [],
   sessionAttendance = [],
   classes = [],
+  assignedSubjects,
+  assignedClasses,
   teacherName,
   readOnly = false,
   isAdmin = false,
@@ -76,16 +80,21 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
   onSaveDoc,
   onDeleteDoc,
 }) => {
+  const effectiveSubjectOptions = useMemo(
+    () => (assignedSubjects ? assignedSubjects : ALL_DINIYAH_SUBJECTS),
+    [assignedSubjects],
+  );
+  const defaultSubject = effectiveSubjectOptions[0] || DINIYAH_SUBJECT_OPTIONS[0];
   const today = new Date().toISOString().slice(0, 10);
   const [tab, setTab] = useState<'grades' | 'attendance' | 'journal' | 'assignments' | 'reports'>(
     'grades',
   );
   const [attDate, setAttDate] = useState(today);
-  const [attSubject, setAttSubject] = useState<string>(DINIYAH_SUBJECT_OPTIONS[0]);
+  const [attSubject, setAttSubject] = useState<string>(defaultSubject);
   const [attClass, setAttClass] = useState('ALL');
 
   const [studentId, setStudentId] = useState('');
-  const [subject, setSubject] = useState<string>(DINIYAH_SUBJECT_OPTIONS[0]);
+  const [subject, setSubject] = useState<string>(defaultSubject);
   const [material, setMaterial] = useState('');
   const [competency, setCompetency] = useState('');
   const [score, setScore] = useState(86);
@@ -96,11 +105,19 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
 
   const classOptions = useMemo(
     () =>
-      Array.from(
-        new Set([...classes, ...students.map((s) => s.className).filter(Boolean)]),
-      ),
-    [classes, students],
+      assignedClasses
+        ? assignedClasses
+        : Array.from(
+            new Set([...classes, ...students.map((s) => s.className).filter(Boolean)]),
+          ),
+    [assignedClasses, classes, students],
   );
+  const effectiveAttSubject = effectiveSubjectOptions.includes(attSubject)
+    ? attSubject
+    : effectiveSubjectOptions[0] || '';
+  const effectiveGradeSubject = effectiveSubjectOptions.includes(subject)
+    ? subject
+    : effectiveSubjectOptions[0] || '';
 
   // Journal state with edit/24h lock
   const [editingJournal, setEditingJournal] = useState<LearningJournal | null>(null);
@@ -183,7 +200,7 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
         studentId: student.id,
         studentName: student.name,
         className: student.className,
-        subject,
+        subject: effectiveGradeSubject || subject,
         date: today,
         material: material.trim(),
         competency: competency.trim(),
@@ -212,7 +229,9 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
         id,
         date: journalForm.date || today,
         className: journalForm.className || classOptions[0] || 'Umum',
-        subject: journalForm.subject,
+        subject: effectiveSubjectOptions.includes(journalForm.subject)
+          ? journalForm.subject
+          : effectiveSubjectOptions[0] || journalForm.subject,
         material: journalForm.material.trim(),
         objective: journalForm.objective.trim(),
         activity: journalForm.activity.trim(),
@@ -249,7 +268,9 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
     await onSaveDoc('assignments', id, {
       id,
       title: assignForm.title.trim(),
-      subject: assignForm.subject,
+      subject: effectiveSubjectOptions.includes(assignForm.subject)
+        ? assignForm.subject
+        : effectiveSubjectOptions[0] || assignForm.subject,
       className: assignForm.className || classOptions[0] || '',
       dueDate: assignForm.dueDate,
       description: assignForm.description.trim(),
@@ -340,11 +361,11 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label="Mata pelajaran diniyah"
-                value={attSubject}
+                value={effectiveAttSubject}
                 onChange={(e) => setAttSubject(e.target.value)}
                 className="rounded-lg border border-[#CFD8DC] bg-white px-3 py-1.5 text-xs"
               >
-                {ALL_DINIYAH_SUBJECTS.map((s) => (
+                {effectiveSubjectOptions.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -374,7 +395,7 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
           </div>
           <SessionAttendanceChecklist
             program="Diniyah"
-            subjectOrGroup={attSubject}
+            subjectOrGroup={effectiveAttSubject}
             date={attDate}
             students={attendanceStudents}
             existingRecords={sessionAttendance}
@@ -423,11 +444,15 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
               <div>
                 <label className="block text-[11px] font-medium text-[#546E7A] mb-1">Mata Pelajaran</label>
                 <select
-                  value={journalForm.subject}
+                  value={
+                    effectiveSubjectOptions.includes(journalForm.subject)
+                      ? journalForm.subject
+                      : effectiveSubjectOptions[0] || ''
+                  }
                   onChange={(e) => setJournalForm({ ...journalForm, subject: e.target.value })}
                   className="w-full rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-xs"
                 >
-                  {ALL_DINIYAH_SUBJECTS.map((s) => (
+                  {effectiveSubjectOptions.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>
@@ -582,11 +607,15 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
             />
             <div className="grid grid-cols-2 gap-2">
               <select
-                value={assignForm.subject}
+                value={
+                  effectiveSubjectOptions.includes(assignForm.subject)
+                    ? assignForm.subject
+                    : effectiveSubjectOptions[0] || ''
+                }
                 onChange={(e) => setAssignForm({ ...assignForm, subject: e.target.value })}
                 className="rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-2 text-xs"
               >
-                {DINIYAH_SUBJECT_OPTIONS.map((s) => (
+                {effectiveSubjectOptions.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -885,11 +914,11 @@ export const DiniyahView: React.FC<DiniyahViewProps> = ({
                 <div>
                   <label className="block text-[11px] font-medium text-[#546E7A] mb-1">Mata Pelajaran</label>
                   <select
-                    value={subject}
+                    value={effectiveGradeSubject}
                     onChange={(e) => setSubject(e.target.value)}
                     className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-sm"
                   >
-                    {ALL_DINIYAH_SUBJECTS.map((s) => (
+                    {effectiveSubjectOptions.map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>

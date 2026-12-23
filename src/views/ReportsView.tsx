@@ -19,10 +19,15 @@ import type {
   SchoolSettings,
   Student,
   TahfizRecord,
+  TeacherAssignment,
   UmmiRecord,
   UserRole,
 } from '../types';
-import { computeTahfizAverage } from '../utils/academic';
+import {
+  computeTahfizAverage,
+  formatIndonesianLongDate,
+  resolveHomeroomTeacherForClass,
+} from '../utils/academic';
 import { DEFAULT_REPORT_TEMPLATE, summarizeAttendance } from '../utils/advancedSchool';
 import { exportRowsToCSV, exportRowsToExcel } from '../utils/export';
 import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jpg';
@@ -30,6 +35,7 @@ import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jp
 interface ReportsViewProps {
   students: Student[];
   classes: ClassRoom[];
+  teacherAssignments?: TeacherAssignment[];
   settings: SchoolSettings;
   grades: GradeRecord[];
   diniyahRecords: DiniyahRecord[];
@@ -57,6 +63,7 @@ const APPROVAL_STAGES: ReportApprovalStatus[] = [
 export const ReportsView: React.FC<ReportsViewProps> = ({
   students,
   classes,
+  teacherAssignments = [],
   settings,
   grades,
   diniyahRecords,
@@ -112,6 +119,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
   }, [classes, selectedClassId]);
 
+  const isParent = activeRole === 'orang_tua';
+  const effectiveMode: 'individual' | 'kelas' = isParent ? 'individual' : mode;
   const isAdmin = activeRole === 'administrator' || assignedRoles.includes('administrator');
   const canHomeroomApprove =
     isAdmin ||
@@ -122,15 +131,30 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const canHeadmasterApprove =
     isAdmin || assignedRoles.includes('kepala_sekolah');
 
+  useEffect(() => {
+    if (isParent && mode !== 'individual') {
+      setMode('individual');
+    }
+  }, [isParent, mode]);
+
+  const effectiveReportCity = settings.reportCity?.trim() || template.city || 'Jakarta';
+  const effectiveReportDateFormatted = formatIndonesianLongDate(
+    settings.reportDate?.trim() || template.reportDate?.trim() || '',
+  );
+  const effectiveHeadmasterName =
+    settings.principalName?.trim() || template.headmasterName || 'Kepala Sekolah';
+  const effectiveHeadmasterNip =
+    settings.principalNip?.trim() || template.headmasterNip || '-';
+
   const selectedStudent = students.find((s) => s.id === selectedId) ?? students[0];
   const selectedClass = classes.find((c) => c.id === selectedClassId) ?? classes[0];
 
   const targetStudents = useMemo(() => {
-    if (mode === 'kelas' && selectedClass) {
+    if (effectiveMode === 'kelas' && selectedClass) {
       return students.filter((s) => s.classId === selectedClass.id);
     }
     return selectedStudent ? [selectedStudent] : [];
-  }, [mode, selectedClass, selectedStudent, students]);
+  }, [effectiveMode, selectedClass, selectedStudent, students]);
 
   const buildStudentReportData = (student: Student) => {
     const stuGrades = grades.filter((g) => g.studentId === student.id);
@@ -674,26 +698,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {/* Tanda Tangan */}
         <div className="grid grid-cols-3 gap-4 pt-6 text-center text-xs text-[#37474F]">
           <div>
+            <p className="invisible">&nbsp;</p>
             <p>Orang Tua / Wali</p>
             <div className="h-14" />
             <p className="border-t border-[#90A4AE] pt-1 font-medium">
-              {student.fatherName || '_________________'}
+              {student.fatherName || student.guardianName || '_________________'}
             </p>
           </div>
           <div>
+            <p className="invisible">&nbsp;</p>
             <p>Wali Kelas</p>
             <div className="h-14" />
-            <p className="border-t border-[#90A4AE] pt-1 font-medium">Wali {student.className}</p>
+            <p className="border-t border-[#90A4AE] pt-1 font-medium">
+              {resolveHomeroomTeacherForClass(student.className, classes, teacherAssignments)}
+            </p>
           </div>
           <div>
             <p>
-              {template.city}, Mengetahui Kepala Sekolah
+              {effectiveReportCity}
+              {effectiveReportDateFormatted ? `, ${effectiveReportDateFormatted}` : ''}
             </p>
+            <p>Mengetahui Kepala Sekolah</p>
             <div className="h-14" />
             <p className="border-t border-[#90A4AE] pt-1 font-medium">
-              {template.headmasterName}
+              {effectiveHeadmasterName}
             </p>
-            <p className="text-[10px] font-mono text-[#78909C]">NIP: {template.headmasterNip}</p>
+            <p className="text-[10px] font-mono text-[#78909C]">NIP: {effectiveHeadmasterNip}</p>
           </div>
         </div>
       </div>
@@ -758,15 +788,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           {/* Control bar */}
           <div className="no-print rounded-xl border border-[#CFD8DC] bg-white p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Mode Rapor"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as 'individual' | 'kelas')}
-                className="rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs font-medium text-[#263238]"
-              >
-                <option value="individual">Rapor Individual</option>
-                <option value="kelas">Rapor Satu Kelas</option>
-              </select>
+              {!isParent && (
+                <select
+                  aria-label="Mode Rapor"
+                  value={effectiveMode}
+                  onChange={(e) => setMode(e.target.value as 'individual' | 'kelas')}
+                  className="rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs font-medium text-[#263238]"
+                >
+                  <option value="individual">Rapor Individual</option>
+                  <option value="kelas">Rapor Satu Kelas</option>
+                </select>
+              )}
 
               <select
                 aria-label="Jenis Periode"
@@ -798,7 +830,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </select>
               )}
 
-              {mode === 'individual' ? (
+              {effectiveMode === 'individual' ? (
                 <select
                   aria-label="Pilih Siswa"
                   value={selectedStudent?.id ?? ''}
@@ -861,7 +893,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
 
           {/* Alur Persetujuan Rapor (Mode Individual) */}
-          {mode === 'individual' && selectedStudent && (
+          {effectiveMode === 'individual' && selectedStudent && (
             <div className="no-print rounded-xl border border-[#CFD8DC] bg-white p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
@@ -901,59 +933,61 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 })}
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={approvalNote}
-                  onChange={(e) => setApprovalNote(e.target.value)}
-                  placeholder="Catatan pemeriksa / koordinator / kepala sekolah..."
-                  className="flex-1 rounded-lg border border-[#CFD8DC] px-3 py-1.5 text-xs text-[#263238]"
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {canHomeroomApprove && (
-                    <button
-                      type="button"
-                      disabled={savingApproval}
-                      onClick={() => handleAdvanceApproval('Diperiksa Wali Kelas')}
-                      className="rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#37474F] hover:bg-[#ECEFF1]"
-                    >
-                      Periksa Wali
-                    </button>
-                  )}
-                  {canCoordinatorApprove && (
-                    <button
-                      type="button"
-                      disabled={savingApproval}
-                      onClick={() => handleAdvanceApproval('Diverifikasi Koordinator')}
-                      className="rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#37474F] hover:bg-[#ECEFF1]"
-                    >
-                      Verifikasi Koord.
-                    </button>
-                  )}
-                  {canHeadmasterApprove && (
-                    <>
+              {!isParent && (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={approvalNote}
+                    onChange={(e) => setApprovalNote(e.target.value)}
+                    placeholder="Catatan pemeriksa / koordinator / kepala sekolah..."
+                    className="flex-1 rounded-lg border border-[#CFD8DC] px-3 py-1.5 text-xs text-[#263238]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {canHomeroomApprove && (
                       <button
                         type="button"
                         disabled={savingApproval}
-                        onClick={() => handleAdvanceApproval('Disetujui Kepala Sekolah')}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#546E7A] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#37474F]"
+                        onClick={() => handleAdvanceApproval('Diperiksa Wali Kelas')}
+                        className="rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#37474F] hover:bg-[#ECEFF1]"
                       >
-                        <CheckCircle2 className="h-3 w-3" />
-                        Setujui Kepsek
+                        Periksa Wali
                       </button>
+                    )}
+                    {canCoordinatorApprove && (
                       <button
                         type="button"
                         disabled={savingApproval}
-                        onClick={() => handleAdvanceApproval('Diarsipkan')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#546E7A] bg-[#ECEFF1] px-2.5 py-1.5 text-[11px] font-medium text-[#263238] hover:bg-[#CFD8DC]"
+                        onClick={() => handleAdvanceApproval('Diverifikasi Koordinator')}
+                        className="rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#37474F] hover:bg-[#ECEFF1]"
                       >
-                        <Archive className="h-3 w-3" />
-                        Arsipkan Rapor
+                        Verifikasi Koord.
                       </button>
-                    </>
-                  )}
+                    )}
+                    {canHeadmasterApprove && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={savingApproval}
+                          onClick={() => handleAdvanceApproval('Disetujui Kepala Sekolah')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#546E7A] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#37474F]"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Setujui Kepsek
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingApproval}
+                          onClick={() => handleAdvanceApproval('Diarsipkan')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#546E7A] bg-[#ECEFF1] px-2.5 py-1.5 text-[11px] font-medium text-[#263238] hover:bg-[#CFD8DC]"
+                        >
+                          <Archive className="h-3 w-3" />
+                          Arsipkan Rapor
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1064,6 +1098,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 value={draftTemplate.city}
                 onChange={(e) => setDraftTemplate((prev) => ({ ...prev, city: e.target.value }))}
                 className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#546E7A] mb-1">
+                Tanggal Rapor
+              </label>
+              <input
+                type="date"
+                value={draftTemplate.reportDate || settings.reportDate || ''}
+                onChange={(e) =>
+                  setDraftTemplate((prev) => ({ ...prev, reportDate: e.target.value }))
+                }
+                className="w-full rounded-lg border border-[#CFD8DC] px-3 py-2 text-xs font-mono"
               />
             </div>
             <div>

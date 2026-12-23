@@ -727,8 +727,8 @@ export function getTeacherDiniyahClasses(
   classes: ClassRoom[],
   assignments: TeacherAssignment[],
   schedules: LessonScheduleItem[],
-  day: DayOfWeek = getIndonesianDayName(),
-  options?: { teacherId?: string; strict?: boolean },
+  day?: DayOfWeek,
+  options?: { teacherId?: string; strict?: boolean; onlyScheduledDay?: boolean },
 ): string[] {
   const teacherId = (options?.teacherId || '').trim();
   const matchTeacher = (candidateName: string, candidateId?: string) => {
@@ -736,28 +736,227 @@ export function getTeacherDiniyahClasses(
     return matchesTeacherName(candidateName, teacherName);
   };
 
-  const result = new Set<string>();
-  // Active day schedules first
-  schedules.forEach((sch) => {
-    if (
-      (day === undefined || sch.day === day) &&
-      !isBreakScheduleItem(sch.subjectName) &&
-      isDiniyahSubjectName(sch.subjectName) &&
-      matchTeacher(sch.teacherName) &&
-      sch.className
-    ) {
-      result.add(sch.className);
-    }
-  });
-  // Assigned classes for Diniyah teacher
+  const assignedClassSet = new Set<string>();
+  const assignedSubjectSet = new Set<string>();
   assignments.forEach((asg) => {
     if (asg.active === false) return;
-    if (matchTeacher(asg.teacherName, asg.teacherId) && asg.assignedClasses?.length) {
-      asg.assignedClasses.forEach((cls) => result.add(cls));
+    if (!matchTeacher(asg.teacherName, asg.teacherId)) return;
+    const isDiniyahAsg =
+      asg.roleType === 'guru_diniyah' ||
+      Boolean(asg.selectedRoles?.includes('guru_diniyah')) ||
+      Boolean(asg.diniyahSubjects?.length);
+    if (!isDiniyahAsg) return;
+    (asg.assignedClasses || []).forEach((cls) => {
+      if (cls.trim()) assignedClassSet.add(cls.trim().toLowerCase());
+    });
+    (asg.diniyahSubjects || []).forEach((subj) => {
+      if (subj.trim()) assignedSubjectSet.add(subj.trim().toLowerCase());
+    });
+  });
+
+  const onlyScheduledDay = Boolean(options?.onlyScheduledDay && day !== undefined);
+  const result = new Set<string>();
+
+  // Schedules matching the teacher (or unassigned schedules matching the teacher's assignment)
+  schedules.forEach((sch) => {
+    if (day !== undefined && sch.day !== day) return;
+    if (isBreakScheduleItem(sch.subjectName)) return;
+    if (!isDiniyahSubjectName(sch.subjectName)) return;
+    if (!sch.className?.trim()) return;
+
+    const directTeacherMatch = Boolean(sch.teacherName?.trim() && matchTeacher(sch.teacherName));
+    const unassignedAssignedMatch =
+      !sch.teacherName?.trim() &&
+      assignedClassSet.has(sch.className.trim().toLowerCase()) &&
+      (assignedSubjectSet.size === 0 || assignedSubjectSet.has(sch.subjectName.trim().toLowerCase()));
+
+    if (directTeacherMatch || unassignedAssignedMatch) {
+      result.add(sch.className.trim());
     }
   });
+
+  // Only include unscheduled assignedClasses when NOT restricted strictly to the active day
+  if (!onlyScheduledDay) {
+    assignments.forEach((asg) => {
+      if (asg.active === false) return;
+      if (!matchTeacher(asg.teacherName, asg.teacherId)) return;
+      const isDiniyahAsg =
+        asg.roleType === 'guru_diniyah' ||
+        Boolean(asg.selectedRoles?.includes('guru_diniyah')) ||
+        Boolean(asg.diniyahSubjects?.length);
+      if (isDiniyahAsg && asg.assignedClasses?.length) {
+        asg.assignedClasses.forEach((cls) => {
+          if (cls.trim()) result.add(cls.trim());
+        });
+      }
+    });
+  }
+
   if (result.size > 0) return Array.from(result);
-  return options?.strict ? [] : classes.map((c) => c.name);
+  return options?.strict || onlyScheduledDay ? [] : classes.map((c) => c.name);
+}
+
+/**
+ * Returns the Diniyah subjects assigned to a teacher from TeacherAssignments
+ * (plus any Diniyah subject explicitly scheduled for that teacher in LessonSchedules).
+ * When `strict: true` and nothing matches, returns `[]`.
+ */
+export function getTeacherDiniyahSubjects(
+  teacherName: string,
+  assignments: TeacherAssignment[],
+  schedules: LessonScheduleItem[] = [],
+  options?: { teacherId?: string; strict?: boolean; day?: DayOfWeek; className?: string },
+): string[] {
+  const teacherId = (options?.teacherId || '').trim();
+  const matchTeacher = (candidateName: string, candidateId?: string) => {
+    if (teacherId && candidateId && candidateId.trim() === teacherId) return true;
+    return matchesTeacherName(candidateName, teacherName);
+  };
+
+  const assignedSet = new Map<string, string>();
+  assignments.forEach((asg) => {
+    if (asg.active === false) return;
+    if (!matchTeacher(asg.teacherName, asg.teacherId)) return;
+    const list = [
+      ...(asg.diniyahSubjects || []),
+      ...(asg.assignedSubjects || []).filter((s) => isDiniyahSubjectName(s)),
+    ];
+    list.forEach((subj) => {
+      const trimmed = subj.trim();
+      if (trimmed && !assignedSet.has(trimmed.toLowerCase())) {
+        assignedSet.set(trimmed.toLowerCase(), trimmed);
+      }
+    });
+  });
+
+  const classLower = (options?.className || '').trim().toLowerCase();
+  const scheduledSet = new Map<string, string>();
+  schedules.forEach((sch) => {
+    if (isBreakScheduleItem(sch.subjectName)) return;
+    if (!isDiniyahSubjectName(sch.subjectName)) return;
+    if (options?.day !== undefined && sch.day !== options.day) return;
+    if (classLower && sch.className.trim().toLowerCase() !== classLower) return;
+    if (!sch.teacherName?.trim() || !matchTeacher(sch.teacherName)) return;
+    const trimmed = sch.subjectName.trim();
+    if (trimmed && !scheduledSet.has(trimmed.toLowerCase())) {
+      scheduledSet.set(trimmed.toLowerCase(), trimmed);
+    }
+  });
+
+  const combined = new Map<string, string>();
+  // If filtering for a specific day/class and teacher has scheduled subject(s) there, prioritize them
+  if ((options?.day !== undefined || classLower) && scheduledSet.size > 0) {
+    scheduledSet.forEach((label, key) => combined.set(key, label));
+  }
+  assignedSet.forEach((label, key) => {
+    if (!combined.has(key)) combined.set(key, label);
+  });
+  if (assignedSet.size === 0) {
+    scheduledSet.forEach((label, key) => {
+      if (!combined.has(key)) combined.set(key, label);
+    });
+  }
+
+  if (combined.size > 0) return Array.from(combined.values());
+  return options?.strict ? [] : [...DINIYAH_SUBJECT_OPTIONS];
+}
+
+/**
+ * Returns all class names a teacher is responsible for across ALL days
+ * (used for scoping Data Master Siswa, Komunikasi Internal, and module views).
+ */
+export function getTeacherAssignedClassesAllDays(params: {
+  role: UserRole;
+  teacherName: string;
+  teacherId?: string;
+  classes: ClassRoom[];
+  assignments: TeacherAssignment[];
+  schedules: LessonScheduleItem[];
+  programGroups?: ProgramGroup[];
+  students?: Student[];
+}): string[] {
+  const {
+    role,
+    teacherName,
+    teacherId,
+    classes,
+    assignments,
+    schedules,
+    programGroups = [],
+    students = [],
+  } = params;
+  const tid = (teacherId || '').trim();
+  const matchTeacher = (candidateName: string, candidateId?: string) => {
+    if (tid && candidateId && candidateId.trim() === tid) return true;
+    return matchesTeacherName(candidateName, teacherName);
+  };
+
+  if (role === 'guru_kelas') {
+    const hr = getHomeroomClassForTeacher(teacherName, classes, assignments);
+    return hr ? [hr.name] : [];
+  }
+
+  if (role === 'guru_diniyah') {
+    return getTeacherDiniyahClasses(teacherName, classes, assignments, schedules, undefined, {
+      teacherId,
+      strict: true,
+    });
+  }
+
+  if (role === 'guru_mapel') {
+    const result = new Set<string>();
+    const mapelSubjectSet = new Set<string>();
+    assignments.forEach((asg) => {
+      if (asg.active === false) return;
+      if (!matchTeacher(asg.teacherName, asg.teacherId)) return;
+      const isMapelAsg =
+        asg.roleType === 'guru_mapel' ||
+        Boolean(asg.selectedRoles?.includes('guru_mapel')) ||
+        Boolean(asg.assignedSubjects?.length);
+      if (!isMapelAsg) return;
+      (asg.assignedSubjects || []).forEach((s) => {
+        if (s.trim()) mapelSubjectSet.add(s.trim().toLowerCase());
+      });
+      (asg.assignedClasses || []).forEach((c) => {
+        if (c.trim()) result.add(c.trim());
+      });
+    });
+
+    schedules.forEach((sch) => {
+      if (isBreakScheduleItem(sch.subjectName)) return;
+      if (!sch.className?.trim()) return;
+      const directMatch = Boolean(sch.teacherName?.trim() && matchTeacher(sch.teacherName));
+      const unassignedSubjectMatch =
+        !sch.teacherName?.trim() &&
+        mapelSubjectSet.size > 0 &&
+        mapelSubjectSet.has(sch.subjectName.trim().toLowerCase());
+      if (directMatch || unassignedSubjectMatch) {
+        result.add(sch.className.trim());
+      }
+    });
+
+    return Array.from(result);
+  }
+
+  if (role === 'guru_tahfiz' || role === 'guru_ummi') {
+    const prog = role === 'guru_tahfiz' ? 'Tahfiz' : 'Ummi';
+    const groups = getTeacherProgramGroups(teacherName, programGroups, prog, {
+      strict: true,
+      teacherId,
+    });
+    const ids = new Set(groups.flatMap((g) => g.studentIds));
+    const grpNames = new Set(groups.map((g) => g.name.trim().toLowerCase()).filter(Boolean));
+    const clsSet = new Set<string>();
+    students.forEach((s) => {
+      const grpField = (prog === 'Tahfiz' ? s.tahfizGroup : s.ummiGroup) || '';
+      if (ids.has(s.id) || (grpField && grpNames.has(grpField.trim().toLowerCase()))) {
+        if (s.className) clsSet.add(s.className);
+      }
+    });
+    return Array.from(clsSet);
+  }
+
+  return classes.map((c) => c.name);
 }
 
 export function formatDueDateTime(dueDate?: string): string {
@@ -768,6 +967,62 @@ export function formatDueDateTime(dueDate?: string): string {
     return `${d} pukul ${t.slice(0, 5)}`;
   }
   return trimmed;
+}
+
+/**
+ * Formats an ISO date string (YYYY-MM-DD) into formal Indonesian date format
+ * (e.g. "23 Desember 2026"). Passes through non-ISO text unchanged.
+ */
+export function formatIndonesianLongDate(isoDate?: string): string {
+  const trimmed = (isoDate || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return trimmed;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31) return trimmed;
+  return `${day} ${INDONESIAN_MONTHS[monthIdx]} ${year}`;
+}
+
+/**
+ * Resolves the real homeroom teacher name for a given class name from
+ * Manajemen Kelas (`classes.homeroomTeacher`) or active Penugasan Guru (`teacherAssignments`).
+ * Falls back to `Wali ${className}` only if no homeroom teacher is assigned.
+ */
+export function resolveHomeroomTeacherForClass(
+  className: string,
+  classes: ClassRoom[],
+  teacherAssignments: TeacherAssignment[] = [],
+): string {
+  const target = (className || '').trim().toLowerCase();
+  if (!target) return 'Wali Kelas';
+
+  const matchedClass = classes.find((c) => c.name.trim().toLowerCase() === target);
+  if (matchedClass?.homeroomTeacher?.trim()) {
+    return matchedClass.homeroomTeacher.trim();
+  }
+
+  const matchedAssignment = teacherAssignments.find((ta) => {
+    if (ta.active === false) return false;
+    const isHomeroomRole =
+      ta.roleType === 'guru_kelas' ||
+      (Array.isArray(ta.selectedRoles) && ta.selectedRoles.includes('guru_umum'));
+    if (!isHomeroomRole) return false;
+    const taTarget = (ta.targetName || '').trim().toLowerCase();
+    return (
+      taTarget === target ||
+      taTarget === `wali ${target}` ||
+      taTarget === `wali kelas ${target.replace(/^kelas\s+/i, '')}` ||
+      (Boolean(matchedClass?.name) && taTarget.includes(matchedClass!.name.trim().toLowerCase()))
+    );
+  });
+
+  if (matchedAssignment?.teacherName?.trim()) {
+    return matchedAssignment.teacherName.trim();
+  }
+
+  return `Wali ${className}`;
 }
 
 /**
@@ -827,6 +1082,194 @@ export function isTahfizSubjectName(subjectName: string): boolean {
 
 export function isUmmiSubjectName(subjectName: string): boolean {
   return (subjectName || '').trim().toLowerCase().includes('ummi');
+}
+
+export function isPjokSubjectName(subjectName: string): boolean {
+  const lower = (subjectName || '').trim().toLowerCase();
+  if (!lower) return false;
+  return /\b(pjok|penjas|penjaskes|olahraga|pendidikan jasmani)\b/.test(lower);
+}
+
+export function parseTimeToMinutes(hhmm: string): number | null {
+  const parts = (hhmm || '').trim().split(':');
+  if (parts.length < 2) return null;
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+export function resolveClassGradeLevel(
+  classId: string,
+  className: string,
+  classes: ClassRoom[],
+): string {
+  const matched = classes.find(
+    (c) =>
+      (classId && c.id === classId) ||
+      (className && c.name.trim().toLowerCase() === className.trim().toLowerCase()),
+  );
+  const rawLevel = (matched?.level || '').trim();
+  if (rawLevel) {
+    const numMatch = rawLevel.match(/\d+/);
+    return numMatch ? numMatch[0] : rawLevel.toLowerCase();
+  }
+  const fromName = (className || '').match(/\d+/);
+  return fromName ? fromName[0] : '';
+}
+
+export interface ScheduleConflictDetail {
+  existing: LessonScheduleItem;
+  reason: 'same_subject' | 'same_teacher' | 'both';
+  isPjokSameLevel: boolean;
+  candidateLevel: string;
+  existingLevel: string;
+}
+
+export interface ScheduleConflictResult {
+  severity: 'none' | 'warning' | 'error';
+  message: string;
+  conflicts: LessonScheduleItem[];
+  details: ScheduleConflictDetail[];
+}
+
+/**
+ * Validates a candidate lesson schedule entry against all existing entries on the same day.
+ * - Blocks overlapping slots with the same subject OR same teacher across different classes.
+ * - Exception: PJOK running concurrently across classes on the SAME grade level (`level`)
+ *   is ALLOWED with `severity: 'warning'` notification.
+ * - PJOK collisions across DIFFERENT grade levels are still BLOCKED (`severity: 'error'`).
+ */
+export function detectScheduleConflict(params: {
+  candidate: {
+    id?: string;
+    day: DayOfWeek;
+    startTime: string;
+    endTime: string;
+    classId: string;
+    className: string;
+    subjectName: string;
+    teacherName: string;
+  };
+  existingSchedules: LessonScheduleItem[];
+  classes: ClassRoom[];
+}): ScheduleConflictResult {
+  const { candidate, existingSchedules, classes } = params;
+  const empty: ScheduleConflictResult = {
+    severity: 'none',
+    message: '',
+    conflicts: [],
+    details: [],
+  };
+  const subj = (candidate.subjectName || '').trim();
+  if (!subj || isBreakScheduleItem(subj)) return empty;
+
+  const candStart = parseTimeToMinutes(candidate.startTime);
+  const candEnd = parseTimeToMinutes(candidate.endTime);
+  if (candStart === null || candEnd === null) return empty;
+  if (candEnd <= candStart) {
+    return {
+      severity: 'error',
+      message: `Rentang waktu tidak valid (${candidate.startTime}–${candidate.endTime}). Jam selesai harus lebih besar dari jam mulai.`,
+      conflicts: [],
+      details: [],
+    };
+  }
+
+  const candSubjLower = subj.toLowerCase();
+  const candClassLower = (candidate.className || '').trim().toLowerCase();
+  const candLevel = resolveClassGradeLevel(candidate.classId, candidate.className, classes);
+  const candIsPjok = isPjokSubjectName(subj);
+  const candTeacher = (candidate.teacherName || '').trim();
+
+  const details: ScheduleConflictDetail[] = [];
+
+  for (const existing of existingSchedules) {
+    if (candidate.id && existing.id === candidate.id) continue;
+    if (existing.day !== candidate.day) continue;
+    if (isBreakScheduleItem(existing.subjectName)) continue;
+
+    const exClassLower = (existing.className || '').trim().toLowerCase();
+    const isSameClass =
+      (candidate.classId && existing.classId && existing.classId === candidate.classId) ||
+      (candClassLower && exClassLower === candClassLower);
+    if (isSameClass) continue;
+
+    const exStart = parseTimeToMinutes(existing.startTime);
+    const exEnd = parseTimeToMinutes(existing.endTime);
+    if (exStart === null || exEnd === null) continue;
+    const overlaps = candStart < exEnd && exStart < candEnd;
+    if (!overlaps) continue;
+
+    const exSubjLower = (existing.subjectName || '').trim().toLowerCase();
+    const exIsPjok = isPjokSubjectName(existing.subjectName);
+    const sameSubject =
+      Boolean(candSubjLower && exSubjLower && candSubjLower === exSubjLower) ||
+      (candIsPjok && exIsPjok);
+    const exTeacher = (existing.teacherName || '').trim();
+    const sameTeacher = Boolean(
+      candTeacher && exTeacher && matchesTeacherName(candTeacher, exTeacher),
+    );
+
+    if (!sameSubject && !sameTeacher) continue;
+
+    const exLevel = resolveClassGradeLevel(existing.classId, existing.className, classes);
+    const sameLevel = Boolean(candLevel && exLevel && candLevel === exLevel);
+    const isPjokSameLevel = candIsPjok && exIsPjok && sameLevel;
+    const reason: ScheduleConflictDetail['reason'] =
+      sameSubject && sameTeacher ? 'both' : sameSubject ? 'same_subject' : 'same_teacher';
+
+    details.push({
+      existing,
+      reason,
+      isPjokSameLevel,
+      candidateLevel: candLevel,
+      existingLevel: exLevel,
+    });
+  }
+
+  if (details.length === 0) return empty;
+
+  const errors = details.filter((d) => !d.isPjokSameLevel);
+  const warnings = details.filter((d) => d.isPjokSameLevel);
+
+  if (errors.length > 0) {
+    const summary = errors
+      .map((d) => {
+        const ex = d.existing;
+        const reasonLabel =
+          d.reason === 'both'
+            ? `mapel "${ex.subjectName}" & guru "${ex.teacherName}"`
+            : d.reason === 'same_subject'
+              ? `mapel "${ex.subjectName}"`
+              : `guru "${ex.teacherName}"`;
+        return `${ex.className} (${ex.startTime}–${ex.endTime}, ${reasonLabel})`;
+      })
+      .join('; ');
+    const pjokDiffLevelNote = errors.some(
+      (d) => isPjokSubjectName(d.existing.subjectName) && candIsPjok,
+    )
+      ? ' PJOK hanya diizinkan bersamaan pada jenjang kelas yang sama.'
+      : '';
+    return {
+      severity: 'error',
+      message: `Jadwal bentrok pada hari ${candidate.day} (${candidate.startTime}–${candidate.endTime}) dengan ${summary}. Silakan ubah jam, hari, atau guru pengampu.${pjokDiffLevelNote}`,
+      conflicts: errors.map((d) => d.existing),
+      details,
+    };
+  }
+
+  const warnClasses = warnings
+    .map((d) => `${d.existing.className} (${d.existing.startTime}–${d.existing.endTime})`)
+    .join(', ');
+  const lvlText = candLevel ? `jenjang Kelas ${candLevel}` : 'jenjang yang sama';
+  return {
+    severity: 'warning',
+    message: `Peringatan: Jadwal PJOK berlangsung bersamaan pada ${lvlText} dengan ${warnClasses} (${candidate.day} ${candidate.startTime}–${candidate.endTime}). Diperbolehkan karena masih dalam jenjang yang sama.`,
+    conflicts: warnings.map((d) => d.existing),
+    details,
+  };
 }
 
 /**

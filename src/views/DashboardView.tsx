@@ -59,6 +59,7 @@ import {
   filterSchedulesForTeacherWorkspace,
   getIndonesianDayName,
   getTeacherDiniyahClasses,
+  getTeacherDiniyahSubjects,
   getTeacherProgramGroups,
   mapScoreToLetterGrade,
   validateTahfizEntry,
@@ -144,7 +145,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDeleteDoc,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
-  const todayDay = getIndonesianDayName();
+  const [workspaceDate, setWorkspaceDate] = useState(today);
+  const todayDay: DayOfWeek = useMemo(() => {
+    if (workspaceDate && /^\d{4}-\d{2}-\d{2}$/.test(workspaceDate)) {
+      const [y, m, d] = workspaceDate.split('-').map(Number);
+      return getIndonesianDayName(new Date(y, m - 1, d));
+    }
+    return getIndonesianDayName();
+  }, [workspaceDate]);
 
   const isGeneralTeacherWorkspace = role === 'guru_kelas' || role === 'guru_mapel';
   const isTahfizWorkspace = role === 'guru_tahfiz';
@@ -153,10 +161,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isAnyTeacherWorkspace =
     isGeneralTeacherWorkspace || isTahfizWorkspace || isUmmiWorkspace || isDiniyahWorkspace;
 
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek | 'Semua'>(todayDay);
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek | 'Semua'>(() => getIndonesianDayName());
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
   const [workspaceTab, setWorkspaceTab] = useState<'attendance' | 'journal'>('attendance');
-  const [workspaceDate, setWorkspaceDate] = useState(today);
 
   // Journal state (Umum/Mapel & Diniyah)
   const [journalMaterial, setJournalMaterial] = useState('');
@@ -224,11 +231,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allTeacherAssignments = teacherAssignments ?? data.teacherAssignments;
   const allClasses = classes ?? data.classes;
 
-  // Diniyah active-day classes (resolved before schedules so filterSchedulesForTeacherWorkspace gets them)
+  // Diniyah active-day classes (strictly scheduled on todayDay — NO fallback to unscheduled/all classes)
   const diniyahActiveClasses = useMemo(
     () =>
       getTeacherDiniyahClasses(userName, allClasses, allTeacherAssignments, allSchedules, todayDay, {
         teacherId,
+        strict: true,
+        onlyScheduledDay: true,
       }),
     [userName, allClasses, allTeacherAssignments, allSchedules, todayDay, teacherId],
   );
@@ -425,8 +434,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     (diniyahSelectedClass && diniyahActiveClasses.includes(diniyahSelectedClass)
       ? diniyahSelectedClass
       : diniyahActiveClasses[0]) || '';
+  const diniyahAssignedSubjects = useMemo(
+    () =>
+      getTeacherDiniyahSubjects(userName, allTeacherAssignments, allSchedules, {
+        teacherId,
+        strict: true,
+        day: todayDay,
+        className: activeDiniyahClass || undefined,
+      }),
+    [userName, allTeacherAssignments, allSchedules, teacherId, todayDay, activeDiniyahClass],
+  );
+  const effectiveDiniyahSubject = diniyahAssignedSubjects.includes(diniyahSubject)
+    ? diniyahSubject
+    : diniyahAssignedSubjects[0] || '';
+  const hasDiniyahScheduleToday = diniyahActiveClasses.length > 0 && Boolean(activeDiniyahClass);
   const activeDiniyahStudents = useMemo(() => {
-    if (!activeDiniyahClass) return data.students.filter((s) => s.status === 'Aktif');
+    if (!activeDiniyahClass) return [];
     return data.students.filter(
       (s) =>
         s.status === 'Aktif' &&
@@ -442,7 +465,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (isTahfizWorkspace) return myTahfizStudents;
     if (isUmmiWorkspace) return myUmmiStudents;
     if (isDiniyahWorkspace) {
-      if (!laporEffectiveClass) return data.students.filter((s) => s.status === 'Aktif');
+      if (!laporEffectiveClass) return [];
       return data.students.filter(
         (s) =>
           s.status === 'Aktif' &&
@@ -476,11 +499,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       const targetClass =
         mode === 'diniyah'
-          ? activeDiniyahClass || 'Semua Kelas'
+          ? activeDiniyahClass
           : activeSchedule?.className || teacherClassName || 'Semua Kelas';
+      if (mode === 'diniyah' && !targetClass) {
+        return;
+      }
       const targetSubject =
         mode === 'diniyah'
-          ? diniyahSubject
+          ? effectiveDiniyahSubject || 'Diniyah'
           : activeSchedule?.subjectName || 'Pembelajaran Umum';
       await onSaveJournal({
         id: makeId('jrn'),
@@ -670,7 +696,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       : isUmmiWorkspace
         ? 'Metode Ummi'
         : isDiniyahWorkspace
-          ? diniyahSubject
+          ? effectiveDiniyahSubject || 'Diniyah'
           : activeSchedule?.subjectName || 'Pembelajaran Umum';
 
     try {
@@ -1953,175 +1979,210 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="text-xs text-[#546E7A] space-y-1">
-                  <span className="font-medium">Kelas Aktif Hari {todayDay}</span>
-                  <select
-                    value={activeDiniyahClass}
-                    onChange={(e) => setDiniyahSelectedClass(e.target.value)}
-                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
-                  >
-                    {diniyahActiveClasses.map((cls) => (
-                      <option key={cls} value={cls}>
-                        {cls}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs text-[#546E7A] space-y-1">
-                  <span className="font-medium">Mata Pelajaran Diniyah</span>
-                  <select
-                    value={diniyahSubject}
-                    onChange={(e) => setDiniyahSubject(e.target.value)}
-                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
-                  >
-                    {DINIYAH_SUBJECT_OPTIONS.map((subj) => (
-                      <option key={subj} value={subj}>
-                        {subj}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDiniyahTab('attendance')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                    diniyahTab === 'attendance'
-                      ? 'border-[#546E7A] bg-[#546E7A] text-white'
-                      : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
-                  }`}
+              {!hasDiniyahScheduleToday ? (
+                <div
+                  role="status"
+                  className="rounded-lg border border-dashed border-[#CFD8DC] bg-[#F5F7FA] p-5 text-center space-y-1.5"
                 >
-                  <ClipboardCheck className="h-3.5 w-3.5" />
-                  Checklist Kehadiran ({activeDiniyahStudents.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiniyahTab('journal')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                    diniyahTab === 'journal'
-                      ? 'border-[#546E7A] bg-[#546E7A] text-white'
-                      : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
-                  }`}
-                >
-                  <NotebookPen className="h-3.5 w-3.5" />
-                  Input Jurnal Diniyah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiniyahTab('students')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                    diniyahTab === 'students'
-                      ? 'border-[#546E7A] bg-[#546E7A] text-white'
-                      : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  Daftar Siswa ({activeDiniyahStudents.length})
-                </button>
-              </div>
-
-              {diniyahTab === 'attendance' &&
-                (onSaveAttendanceBatch ? (
-                  <SessionAttendanceChecklist
-                    program="Diniyah"
-                    subjectOrGroup={`${diniyahSubject} (${activeDiniyahClass})`}
-                    date={workspaceDate}
-                    students={activeDiniyahStudents}
-                    existingRecords={allSessionAttendance}
-                    teacherName={userName}
-                    compact
-                    onSaveBatch={onSaveAttendanceBatch}
-                  />
-                ) : (
-                  <p className="text-xs text-[#78909C]">Checklist kehadiran belum tersedia.</p>
-                ))}
-
-              {diniyahTab === 'journal' && (
-                <form
-                  onSubmit={(e) => void handleSaveJournalSubmit(e, 'diniyah')}
-                  className="rounded-lg border border-[#CFD8DC] bg-[#F5F7FA]/60 p-4 space-y-3"
-                >
-                  <p className="text-xs font-semibold text-[#263238]">
-                    Jurnal Diniyah: {diniyahSubject} — {activeDiniyahClass}
+                  <Lock className="mx-auto h-5 w-5 text-[#78909C]" />
+                  <p className="text-xs font-semibold text-[#37474F]">
+                    Tidak ada jadwal mengajar Diniyah pada hari {todayDay}.
                   </p>
-                  {journalFeedback && (
-                    <div className="rounded-md border border-[#66BB6A] bg-[#E8F5E9] px-3 py-2 text-xs text-[#1B5E20]">
-                      {journalFeedback}
-                    </div>
-                  )}
+                  <p className="text-[11px] text-[#78909C]">
+                    Kehadiran dan input jurnal dikunci otomatis untuk kelas yang tidak memiliki jadwal pada hari ini.
+                    {diniyahAssignedSubjects.length > 0
+                      ? ` Mapel penugasan Anda: ${diniyahAssignedSubjects.join(', ')}.`
+                      : ' Pastikan Admin telah mengatur Penugasan Guru & Jadwal Pelajaran Anda.'}
+                  </p>
+                </div>
+              ) : (
+                <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="text-xs text-[#546E7A] space-y-1">
-                      <span className="font-medium">Materi Pelajaran *</span>
-                      <input
-                        type="text"
-                        required
-                        value={journalMaterial}
-                        onChange={(e) => setJournalMaterial(e.target.value)}
-                        placeholder="Contoh: Tata Cara Wudhu"
+                      <span className="font-medium">Kelas Aktif Hari {todayDay}</span>
+                      <select
+                        aria-label="Kelas aktif Diniyah"
+                        value={activeDiniyahClass}
+                        onChange={(e) => {
+                          const nextCls = e.target.value;
+                          setDiniyahSelectedClass(nextCls);
+                          const schForCls = myDiniyahSchedulesToday.find(
+                            (s) => s.className === nextCls,
+                          );
+                          if (schForCls?.subjectName) {
+                            setDiniyahSubject(schForCls.subjectName);
+                          }
+                        }}
                         className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
-                      />
+                      >
+                        {diniyahActiveClasses.map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label className="text-xs text-[#546E7A] space-y-1">
-                      <span className="font-medium">Tujuan Pembelajaran</span>
-                      <input
-                        type="text"
-                        value={journalObjective}
-                        onChange={(e) => setJournalObjective(e.target.value)}
+                      <span className="font-medium">Mata Pelajaran Diniyah (Sesuai Penugasan)</span>
+                      <select
+                        aria-label="Mata pelajaran Diniyah aktif"
+                        value={effectiveDiniyahSubject}
+                        onChange={(e) => setDiniyahSubject(e.target.value)}
                         className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
-                      />
-                    </label>
-                    <label className="text-xs text-[#546E7A] space-y-1 sm:col-span-2">
-                      <span className="font-medium">Aktivitas / Ringkasan</span>
-                      <input
-                        type="text"
-                        value={journalActivity}
-                        onChange={(e) => setJournalActivity(e.target.value)}
-                        className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
-                      />
+                      >
+                        {diniyahAssignedSubjects.length === 0 ? (
+                          <option value="">Belum ada mapel penugasan</option>
+                        ) : (
+                          diniyahAssignedSubjects.map((subj) => (
+                            <option key={subj} value={subj}>
+                              {subj}
+                            </option>
+                          ))
+                        )}
+                      </select>
                     </label>
                   </div>
-                  <div className="flex justify-end">
+
+                  <div className="flex flex-wrap gap-2">
                     <button
-                      type="submit"
-                      disabled={savingJournal}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#546E7A] px-4 py-2 text-xs font-medium text-white hover:bg-[#37474F] disabled:opacity-60"
+                      type="button"
+                      onClick={() => setDiniyahTab('attendance')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                        diniyahTab === 'attendance'
+                          ? 'border-[#546E7A] bg-[#546E7A] text-white'
+                          : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
+                      }`}
                     >
-                      <Save className="h-3.5 w-3.5" />
-                      {savingJournal ? 'Menyimpan...' : 'Simpan Jurnal Diniyah'}
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      Checklist Kehadiran ({activeDiniyahStudents.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiniyahTab('journal')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                        diniyahTab === 'journal'
+                          ? 'border-[#546E7A] bg-[#546E7A] text-white'
+                          : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
+                      }`}
+                    >
+                      <NotebookPen className="h-3.5 w-3.5" />
+                      Input Jurnal Diniyah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiniyahTab('students')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                        diniyahTab === 'students'
+                          ? 'border-[#546E7A] bg-[#546E7A] text-white'
+                          : 'border-[#CFD8DC] bg-white text-[#37474F] hover:bg-[#ECEFF1]'
+                      }`}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Daftar Siswa ({activeDiniyahStudents.length})
                     </button>
                   </div>
-                </form>
-              )}
 
-              {diniyahTab === 'students' && (
-                <div className="rounded-lg border border-[#CFD8DC] divide-y divide-[#ECEFF1] overflow-hidden">
-                  {activeDiniyahStudents.length === 0 ? (
-                    <p className="p-6 text-center text-xs text-[#78909C]">
-                      Tidak ada siswa aktif di kelas {activeDiniyahClass}.
-                    </p>
-                  ) : (
-                    activeDiniyahStudents.map((s) => (
-                      <div key={s.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
-                        <div>
-                          <p className="font-medium text-[#263238]">{s.name}</p>
-                          <p className="text-[11px] text-[#78909C]">
-                            NISN: {s.nisn || s.nis} · {s.className}
-                          </p>
+                  {diniyahTab === 'attendance' &&
+                    (onSaveAttendanceBatch ? (
+                      <SessionAttendanceChecklist
+                        program="Diniyah"
+                        subjectOrGroup={`${effectiveDiniyahSubject} (${activeDiniyahClass})`}
+                        date={workspaceDate}
+                        students={activeDiniyahStudents}
+                        existingRecords={allSessionAttendance}
+                        teacherName={userName}
+                        compact
+                        onSaveBatch={onSaveAttendanceBatch}
+                      />
+                    ) : (
+                      <p className="text-xs text-[#78909C]">Checklist kehadiran belum tersedia.</p>
+                    ))}
+
+                  {diniyahTab === 'journal' && (
+                    <form
+                      onSubmit={(e) => void handleSaveJournalSubmit(e, 'diniyah')}
+                      className="rounded-lg border border-[#CFD8DC] bg-[#F5F7FA]/60 p-4 space-y-3"
+                    >
+                      <p className="text-xs font-semibold text-[#263238]">
+                        Jurnal Diniyah: {effectiveDiniyahSubject} — {activeDiniyahClass}
+                      </p>
+                      {journalFeedback && (
+                        <div className="rounded-md border border-[#66BB6A] bg-[#E8F5E9] px-3 py-2 text-xs text-[#1B5E20]">
+                          {journalFeedback}
                         </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="text-xs text-[#546E7A] space-y-1">
+                          <span className="font-medium">Materi Pelajaran *</span>
+                          <input
+                            type="text"
+                            required
+                            value={journalMaterial}
+                            onChange={(e) => setJournalMaterial(e.target.value)}
+                            placeholder="Contoh: Tata Cara Wudhu"
+                            className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
+                          />
+                        </label>
+                        <label className="text-xs text-[#546E7A] space-y-1">
+                          <span className="font-medium">Tujuan Pembelajaran</span>
+                          <input
+                            type="text"
+                            value={journalObjective}
+                            onChange={(e) => setJournalObjective(e.target.value)}
+                            className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
+                          />
+                        </label>
+                        <label className="text-xs text-[#546E7A] space-y-1 sm:col-span-2">
+                          <span className="font-medium">Aktivitas / Ringkasan</span>
+                          <input
+                            type="text"
+                            value={journalActivity}
+                            onChange={(e) => setJournalActivity(e.target.value)}
+                            className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs text-[#263238]"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex justify-end">
                         <button
-                          type="button"
-                          onClick={() => onNavigate('diniyah')}
-                          className="text-[11px] font-medium text-[#546E7A] hover:underline"
+                          type="submit"
+                          disabled={savingJournal || !effectiveDiniyahSubject}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#546E7A] px-4 py-2 text-xs font-medium text-white hover:bg-[#37474F] disabled:opacity-60"
                         >
-                          Input Nilai
+                          <Save className="h-3.5 w-3.5" />
+                          {savingJournal ? 'Menyimpan...' : 'Simpan Jurnal Diniyah'}
                         </button>
                       </div>
-                    ))
+                    </form>
                   )}
-                </div>
+
+                  {diniyahTab === 'students' && (
+                    <div className="rounded-lg border border-[#CFD8DC] divide-y divide-[#ECEFF1] overflow-hidden">
+                      {activeDiniyahStudents.length === 0 ? (
+                        <p className="p-6 text-center text-xs text-[#78909C]">
+                          Tidak ada siswa aktif di kelas {activeDiniyahClass}.
+                        </p>
+                      ) : (
+                        activeDiniyahStudents.map((s) => (
+                          <div key={s.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
+                            <div>
+                              <p className="font-medium text-[#263238]">{s.name}</p>
+                              <p className="text-[11px] text-[#78909C]">
+                                NISN: {s.nisn || s.nis} · {s.className}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('diniyah')}
+                              className="text-[11px] font-medium text-[#546E7A] hover:underline"
+                            >
+                              Input Nilai
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

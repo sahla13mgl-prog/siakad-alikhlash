@@ -13,12 +13,15 @@ import {
 } from 'lucide-react';
 import type {
   AttendanceRecord,
+  ClassRoom,
   DailyReport,
   DiniyahRecord,
   EnrollmentHistoryRecord,
   GradeRecord,
   IncidentRecord,
   LearningDocument,
+  LessonScheduleItem,
+  ProgramGroup,
   SchoolSettings,
   Student,
   TahfizRecord,
@@ -28,10 +31,14 @@ import type {
 import { computeTahfizAverage } from '../utils/academic';
 import { summarizeAttendance } from '../utils/advancedSchool';
 import { exportRowsToExcel } from '../utils/export';
+import { buildStudentTeacherHistory } from '../utils/schoolUtils';
 import schoolCrestLogo from '../assets/images/school_crest_logo_1797677320044.jpg';
 
 interface BukuIndukViewProps {
   students: Student[];
+  classes?: ClassRoom[];
+  programGroups?: ProgramGroup[];
+  lessonSchedules?: LessonScheduleItem[];
   settings: SchoolSettings;
   enrollmentHistory: EnrollmentHistoryRecord[];
   teacherAssignments: TeacherAssignment[];
@@ -50,6 +57,9 @@ interface BukuIndukViewProps {
 
 export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
   students,
+  classes = [],
+  programGroups = [],
+  lessonSchedules = [],
   settings,
   enrollmentHistory,
   teacherAssignments,
@@ -75,6 +85,7 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
   );
   const [selectedStudentId, setSelectedStudentId] = useState(visibleStudents[0]?.id ?? '');
   const [studentQuery, setStudentQuery] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [yearFilter, setYearFilter] = useState<string>('ALL');
 
   const filteredStudents = useMemo(() => {
@@ -118,13 +129,16 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
         : [student.className],
     );
 
-    const stuTeachers = teacherAssignments.filter(
-      (ta) =>
-        (yearFilter === 'ALL' || ta.academicYear === yearFilter) &&
-        (activeClasses.has(ta.targetName) ||
-          (student.tahfizGroup && ta.targetName.includes('Halaqah')) ||
-          ta.targetName.includes(student.className)),
-    );
+    const stuTeachers = buildStudentTeacherHistory({
+      student,
+      classes,
+      programGroups,
+      teacherAssignments,
+      lessonSchedules,
+      activeAcademicYear: settings.activeAcademicYear,
+      activeClasses,
+      yearFilter,
+    });
 
     const stuGrades = grades.filter((g) => g.studentId === student.id);
     const stuTahfiz = tahfizRecords.filter(
@@ -294,16 +308,81 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
               <input
                 type="search"
                 value={studentQuery}
-                onChange={(e) => setStudentQuery(e.target.value)}
+                onFocus={() => {
+                  if (studentQuery.trim()) setSearchDropdownOpen(true);
+                }}
+                onBlur={() => {
+                  window.setTimeout(() => setSearchDropdownOpen(false), 150);
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setStudentQuery(val);
+                  setSearchDropdownOpen(Boolean(val.trim()));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchDropdownOpen(false);
+                  } else if (e.key === 'Enter' && filteredStudents.length > 0) {
+                    e.preventDefault();
+                    setSelectedStudentId(filteredStudents[0].id);
+                    setStudentQuery('');
+                    setSearchDropdownOpen(false);
+                  }
+                }}
                 placeholder="Cari Nama / NISN..."
                 aria-label="Cari siswa Buku Induk berdasarkan nama atau NISN"
-                className="w-44 sm:w-52 rounded-lg border border-[#CFD8DC] bg-white py-2 pl-8 pr-2.5 text-xs text-[#263238] focus:border-[#546E7A] focus:outline-none"
+                className="w-52 sm:w-64 rounded-lg border border-[#CFD8DC] bg-white py-2 pl-8 pr-2.5 text-xs text-[#263238] focus:border-[#546E7A] focus:outline-none"
               />
+              {searchDropdownOpen && studentQuery.trim().length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label="Hasil pencarian siswa"
+                  className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 overflow-y-auto rounded-lg border border-[#CFD8DC] bg-white shadow-lg"
+                >
+                  {filteredStudents.length === 0 ? (
+                    <p className="px-3 py-2.5 text-xs text-[#78909C]">
+                      Siswa tidak ditemukan.
+                    </p>
+                  ) : (
+                    filteredStudents.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="option"
+                        aria-selected={student?.id === s.id}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedStudentId(s.id);
+                          setStudentQuery('');
+                          setSearchDropdownOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 border-b border-[#ECEFF1] px-3 py-2 text-left text-xs last:border-b-0 hover:bg-[#F5F7FA]"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-[#263238]">
+                            {s.name}
+                          </span>
+                          <span className="block text-[11px] text-[#78909C] font-mono">
+                            {s.nisn || s.nis || '-'} · {s.className}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded bg-[#ECEFF1] px-1.5 py-0.5 text-[10px] font-medium text-[#37474F]">
+                          {s.status}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
             <select
               aria-label="Pilih Siswa"
               value={student?.id ?? ''}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
+              onChange={(e) => {
+                setSelectedStudentId(e.target.value);
+                setStudentQuery('');
+                setSearchDropdownOpen(false);
+              }}
               className="rounded-lg border border-[#CFD8DC] bg-white px-3 py-2 text-xs font-medium text-[#263238]"
             >
               {filteredStudents.length === 0 ? (
@@ -551,11 +630,11 @@ export const BukuIndukView: React.FC<BukuIndukViewProps> = ({
                         </td>
                       </tr>
                     ) : (
-                      dossier.stuTeachers.map((ta) => (
-                        <tr key={ta.id}>
-                          <td className="p-2 font-medium text-[#263238]">{ta.teacherName}</td>
-                          <td className="p-2 text-[#546E7A]">{ta.targetName}</td>
-                          <td className="p-2 font-mono text-[#78909C]">{ta.academicYear}</td>
+                      dossier.stuTeachers.map((row) => (
+                        <tr key={row.key}>
+                          <td className="p-2 font-medium text-[#263238]">{row.teacherName}</td>
+                          <td className="p-2 text-[#546E7A]">{row.roleLabel}</td>
+                          <td className="p-2 font-mono text-[#78909C]">{row.academicYear}</td>
                         </tr>
                       ))
                     )}

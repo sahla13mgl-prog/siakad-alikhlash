@@ -131,8 +131,11 @@ export function resolveManagedUserRoles(user: ManagedUser): UserRole[] {
       return ALL_ROLES;
     case 'siswa':
       return ['orang_tua'];
-    case 'koordinator':
-      return getEffectiveCoordinatorRoles(user);
+    case 'koordinator': {
+      const roles = new Set<UserRole>(getEffectiveCoordinatorRoles(user));
+      if (user.isPrincipal) roles.add('kepala_sekolah');
+      return Array.from(roles);
+    }
     case 'guru': {
       const accesses = getEffectiveTeacherAccesses(user);
       const roles = new Set<UserRole>();
@@ -161,6 +164,7 @@ export function resolveManagedUserRoles(user: ManagedUser): UserRole[] {
             break;
         }
       });
+      if (user.isPrincipal) roles.add('kepala_sekolah');
       return roles.size > 0 ? Array.from(roles) : ['guru_kelas'];
     }
   }
@@ -171,6 +175,7 @@ export function resolveManagedUserRole(user: ManagedUser): UserRole {
 }
 
 export function getManagedUserSummary(user: ManagedUser): string {
+  const principalPrefix = user.isPrincipal && user.category !== 'admin' ? 'Kepala Sekolah' : '';
   if (user.category === 'guru') {
     const accesses = getEffectiveTeacherAccesses(user);
     const parts = accesses.map((acc) => {
@@ -183,12 +188,11 @@ export function getManagedUserSummary(user: ManagedUser): string {
       }
       return TEACHER_ACCESS_LABELS[acc];
     });
-    return parts.join(', ');
+    return [principalPrefix, ...parts].filter(Boolean).join(', ');
   }
   if (user.category === 'koordinator') {
-    return getEffectiveCoordinatorRoles(user)
-      .map((r) => ROLE_LABELS[r])
-      .join(', ');
+    const coords = getEffectiveCoordinatorRoles(user).map((r) => ROLE_LABELS[r]);
+    return [principalPrefix, ...coords].filter(Boolean).join(', ');
   }
   if (user.category === 'siswa') {
     return 'Akses Baca Portal Siswa';
@@ -346,6 +350,17 @@ export function authenticateDemoUser(
         assignedCoordRoles.forEach((cr) => {
           if (!roles.includes(cr)) roles.push(cr);
         });
+      }
+
+      // When logging in through Kepala Sekolah, require an admin account or a user
+      // assigned as Kepala Sekolah from Identitas Sekolah / Manajemen Pengguna.
+      if (selectedRole === 'kepala_sekolah' && managed.category !== 'admin') {
+        if (!roles.includes('kepala_sekolah')) {
+          return {
+            ok: false,
+            error: `Akun "${managed.displayName}" belum ditugaskan sebagai Kepala Sekolah. Atur penugasan Kepala Sekolah di menu Identitas Sekolah atau Manajemen Pengguna.`,
+          };
+        }
       }
 
       const activeRole: UserRole =

@@ -87,6 +87,7 @@ export interface ManagedUser {
   linkedStudentIds?: string[];
   scheduleNote?: string;
   active: boolean;
+  isPrincipal?: boolean;
   mustChangePassword?: boolean;
   firebaseAuthUid?: string;
   authEmail?: string;
@@ -142,6 +143,11 @@ export interface SchoolSettings {
   schoolEmail: string;
   schoolLogoUrl?: string;
   geospatialLink?: string;
+  principalTeacherId?: string;
+  principalName?: string;
+  principalNip?: string;
+  reportCity?: string;
+  reportDate?: string;
   demoModeEnabled?: boolean;
   activeAcademicYear: string;
   activeSemester: 'Ganjil' | 'Genap';
@@ -169,6 +175,7 @@ export interface ReportCardTemplate {
   headerTitle: string;
   subtitle: string;
   city: string;
+  reportDate?: string;
   headmasterName: string;
   headmasterNip: string;
   showKnowledgeSkill: boolean;
@@ -579,6 +586,8 @@ export interface SchoolMessage {
     | 'Lainnya';
   isSchoolWide?: boolean;
   targetClass?: string;
+  targetGroup?: string;
+  targetProgram?: 'Tahfiz' | 'Ummi' | 'Diniyah' | 'Kelas' | 'Mapel';
   senderName: string;
   senderRole: string;
   body: string;
