@@ -422,6 +422,7 @@ export interface UmmiRecord {
   makhraj: number;
   tajwid: number;
   score: number;
+  letterGrade?: 'A+' | 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C' | 'D';
   status: UmmiStatus;
   note: string;
   teacherName: string;

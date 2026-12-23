@@ -41,6 +41,7 @@ import {
   resolveLiveTeacherSubjects,
   resolveDefaultTeacherForScheduleSubject,
   filterSchedulesForTeacherWorkspace,
+  mapLetterGradeToQuranEvaluation,
 } from './academic';
 
 test('calculateFinalScore computes weighted average accurately', () => {
@@ -946,6 +947,60 @@ test('resolveHomeroomTeacherForClass prioritizes classes then assignments then f
   assert.equal(fromAssignment, 'Ustadz Hasan');
 
   assert.equal(resolveHomeroomTeacherForClass('Kelas 6C', [], []), 'Wali Kelas 6C');
+});
+
+test('filterSchedulesForTeacherWorkspace for guru_kelas shows only own general subjects', () => {
+  const schedules = [
+    { id: '1', day: 'Senin' as const, startTime: '07:15', endTime: '08:00', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Tahfiz Al-Quran', teacherName: 'Ustadz Salman', room: 'Mushalla', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '2', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Bahasa Indonesia', teacherName: 'Ustadzah Fatimah', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '3', day: 'Senin' as const, startTime: '08:45', endTime: '09:30', classId: 'c4a', className: 'Kelas 4A', subjectName: 'PJOK', teacherName: 'Ustadz Ridwan', room: 'Lapangan', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '4', day: 'Senin' as const, startTime: '09:30', endTime: '10:00', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Istirahat', teacherName: '', room: '-', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '5', day: 'Senin' as const, startTime: '10:00', endTime: '10:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Fiqih Ibadah', teacherName: 'Ustadz Bilal', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '6', day: 'Senin' as const, startTime: '10:45', endTime: '11:30', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Metode Ummi', teacherName: 'Ustadzah Maryam', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '7', day: 'Senin' as const, startTime: '11:30', endTime: '12:15', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: '', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '8', day: 'Senin' as const, startTime: '12:15', endTime: '13:00', classId: 'c4a', className: 'Kelas 4A', subjectName: 'IPAS', teacherName: 'Ustadzah Fatimah, S.Pd.', room: 'R4', academicYear: '2026/2027', ownerId: 'd' },
+    { id: '9', day: 'Senin' as const, startTime: '13:00', endTime: '13:45', classId: 'c5a', className: 'Kelas 5A', subjectName: 'Bahasa Indonesia', teacherName: 'Ustadzah Fatimah', room: 'R5', academicYear: '2026/2027', ownerId: 'd' },
+  ];
+
+  const result = filterSchedulesForTeacherWorkspace({
+    schedules,
+    role: 'guru_kelas',
+    teacherName: 'Ustadzah Fatimah',
+    day: 'Senin',
+    homeroomClassName: 'Kelas 4A',
+  });
+  assert.deepEqual(
+    result.map((s) => s.id),
+    ['2', '7', '8'],
+  );
+});
+
+test('mapLetterGradeToQuranEvaluation maps passing and repeating letter grades consistently', () => {
+  const gradeA = mapLetterGradeToQuranEvaluation('A');
+  assert.ok(gradeA);
+  assert.equal(gradeA.statusLabel, 'Lulus');
+  assert.equal(gradeA.tahfizStatus, 'Lulus dan Melanjutkan');
+  assert.equal(gradeA.ummiStatus, 'Lulus');
+  assert.equal(gradeA.score, 92);
+
+  const gradeBMinus = mapLetterGradeToQuranEvaluation('b-');
+  assert.ok(gradeBMinus);
+  assert.equal(gradeBMinus.statusLabel, 'Lulus');
+  assert.equal(gradeBMinus.letterGrade, 'B-');
+
+  const gradeC = mapLetterGradeToQuranEvaluation('C');
+  assert.ok(gradeC);
+  assert.equal(gradeC.statusLabel, 'Mengulang');
+  assert.equal(gradeC.tahfizStatus, 'Mengulang');
+  assert.equal(gradeC.ummiStatus, 'Perlu Pengulangan');
+
+  const gradeD = mapLetterGradeToQuranEvaluation('D');
+  assert.ok(gradeD);
+  assert.equal(gradeD.statusLabel, 'Mengulang');
+  assert.equal(gradeD.score, 58);
+
+  assert.equal(mapLetterGradeToQuranEvaluation(''), null);
+  assert.equal(mapLetterGradeToQuranEvaluation('Z'), null);
 });
 
 

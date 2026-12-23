@@ -100,7 +100,7 @@ test('filterSchedulesForTeacherWorkspace scopes strictly and never includes Isti
   });
   assert.deepEqual(
     wali.map((s) => s.subjectName),
-    ['Matematika', 'Fikih'],
+    ['Matematika'],
   );
 
   const diniyah = filterSchedulesForTeacherWorkspace({

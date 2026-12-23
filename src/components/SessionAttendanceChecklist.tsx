@@ -102,7 +102,8 @@ export const SessionAttendanceChecklist: React.FC<SessionAttendanceChecklistProp
     setSaving(true);
     setSavedNotice(null);
     try {
-      const safeKey = subjectOrGroup.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24) || 'sesi';
+      const safeKey =
+        subjectOrGroup.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 48) || 'sesi';
       const nowIso = new Date().toISOString();
       const entries: ProgramSessionAttendance[] = students.map((stu) => {
         const existing = existingRecords.find(

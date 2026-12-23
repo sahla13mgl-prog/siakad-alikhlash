@@ -993,10 +993,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <button
                         key={sch.id}
                         type="button"
-                        onClick={() => setSelectedScheduleId(sch.id)}
+                        aria-pressed={isActive}
+                        onClick={() => {
+                          setSelectedScheduleId(sch.id);
+                          setWorkspaceTab('attendance');
+                        }}
                         className={`rounded-lg border p-3.5 text-left transition-colors ${
                           isActive
-                            ? 'border-[#546E7A] bg-[#ECEFF1]/70'
+                            ? 'border-[#546E7A] bg-[#ECEFF1]/80 ring-1 ring-[#546E7A]/30'
                             : 'border-[#CFD8DC] bg-white hover:border-[#90A4AE]'
                         }`}
                       >
@@ -1011,7 +1015,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <p className="mt-1.5 text-sm font-semibold text-[#263238] truncate">
                           {sch.subjectName}
                         </p>
-                        <p className="text-[11px] text-[#78909C] truncate">Ruang {sch.room || '-'}</p>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <p className="text-[11px] text-[#78909C] truncate">
+                            Ruang {sch.room || '-'}
+                          </p>
+                          {isActive && (
+                            <span className="rounded bg-[#546E7A] px-1.5 py-0.5 text-[10px] font-medium text-white">
+                              Aktif
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -1048,24 +1061,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 {workspaceTab === 'attendance' &&
                   (onSaveAttendanceBatch ? (
-                    <SessionAttendanceChecklist
-                      program="Mapel"
-                      subjectOrGroup={
-                        activeSchedule
-                          ? `${activeSchedule.subjectName} (${activeSchedule.className})`
-                          : teacherClassName
-                            ? /^kelas\s/i.test(teacherClassName)
-                              ? teacherClassName
-                              : `Kelas ${teacherClassName}`
-                            : 'Pembelajaran Umum'
-                      }
-                      date={workspaceDate}
-                      students={activeScheduleStudents}
-                      existingRecords={allSessionAttendance}
-                      teacherName={userName}
-                      compact
-                      onSaveBatch={onSaveAttendanceBatch}
-                    />
+                    <div className="space-y-3">
+                      <div className="rounded-lg border border-[#CFD8DC] bg-[#F5F7FA] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#263238]">
+                          Kehadiran Mapel Aktif:{' '}
+                          {activeSchedule
+                            ? `${activeSchedule.subjectName} — ${activeSchedule.className}`
+                            : teacherClassName || 'Pembelajaran Umum'}
+                        </span>
+                        {activeSchedule && (
+                          <span className="text-[11px] font-medium text-[#546E7A] tabular-nums">
+                            {activeSchedule.day} · {activeSchedule.startTime}–{activeSchedule.endTime}
+                          </span>
+                        )}
+                      </div>
+                      <SessionAttendanceChecklist
+                        key={activeSchedule ? `sch-${activeSchedule.id}-${workspaceDate}` : `home-${teacherClassName}-${workspaceDate}`}
+                        program="Mapel"
+                        subjectOrGroup={
+                          activeSchedule
+                            ? `${activeSchedule.subjectName} (${activeSchedule.className})`
+                            : teacherClassName
+                              ? /^kelas\s/i.test(teacherClassName)
+                                ? teacherClassName
+                                : `Kelas ${teacherClassName}`
+                              : 'Pembelajaran Umum'
+                        }
+                        date={workspaceDate}
+                        students={activeScheduleStudents}
+                        existingRecords={allSessionAttendance}
+                        teacherName={userName}
+                        compact
+                        onSaveBatch={onSaveAttendanceBatch}
+                      />
+                    </div>
                   ) : (
                     <p className="text-xs text-[#78909C]">
                       Penyimpanan checklist kehadiran mapel belum tersedia.

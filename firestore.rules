@@ -381,8 +381,12 @@ service cloud.firestore {
     match /messages/{docId} {
       allow get: if isSignedIn() && isValidId(docId) && canAccessSchoolOwner(existing().ownerId);
       allow list: if isSignedIn() && canAccessSchoolOwner(resource.data.ownerId);
-      allow create: if isValidId(docId) && isValidBaseRecord(incoming()) && canWriteOperational(incoming().ownerId);
-      allow update: if isValidId(docId) && isSameOperationalOwnerOnUpdate();
+      allow create: if isValidId(docId) && isValidBaseRecord(incoming())
+        && (canWriteOperational(incoming().ownerId) || isActiveSchoolMember(incoming().ownerId));
+      allow update: if isValidId(docId)
+        && incoming().ownerId is string
+        && incoming().ownerId == existing().ownerId
+        && (canWriteOperational(existing().ownerId) || isActiveSchoolMember(existing().ownerId));
       allow delete: if isValidId(docId) && canWriteOperational(existing().ownerId);
     }
 
@@ -390,7 +394,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(docId) && canAccessSchoolOwner(existing().ownerId);
       allow list: if isSignedIn() && canAccessSchoolOwner(resource.data.ownerId);
       allow create: if isValidId(docId) && isValidBaseRecord(incoming()) && canWriteOperational(incoming().ownerId);
-      allow update: if isValidId(docId) && isSameOperationalOwnerOnUpdate();
+      allow update: if isValidId(docId)
+        && incoming().ownerId is string
+        && incoming().ownerId == existing().ownerId
+        && (
+          canWriteOperational(existing().ownerId) ||
+          (isActiveSchoolMember(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']))
+        );
       allow delete: if isValidId(docId) && canWriteOperational(existing().ownerId);
     }
 
@@ -429,7 +440,8 @@ service cloud.firestore {
     match /auditLogs/{docId} {
       allow get: if isSignedIn() && isValidId(docId) && canAccessSchoolOwner(existing().ownerId);
       allow list: if isSignedIn() && canAccessSchoolOwner(resource.data.ownerId);
-      allow create: if isValidId(docId) && isValidBaseRecord(incoming()) && canWriteOperational(incoming().ownerId);
+      allow create: if isValidId(docId) && isValidBaseRecord(incoming())
+        && (canWriteOperational(incoming().ownerId) || isActiveSchoolMember(incoming().ownerId));
       allow update, delete: if isAdmin() && isValidId(docId);
     }
   }

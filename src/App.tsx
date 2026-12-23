@@ -440,6 +440,11 @@ export function App() {
         if (isGoogleProvider) {
           void syncFromCloud(user, { quiet: true, schoolOwnerId: user.uid, isAdminOrOwner: true });
         } else if (currentSession.schoolOwnerId) {
+          if (currentSession.authProvider !== 'password') {
+            const upgraded: UserProfile = { ...currentSession, authProvider: 'password' };
+            saveDemoSession(upgraded);
+            setProfile(upgraded);
+          }
           void syncFromCloud(user, {
             quiet: true,
             schoolOwnerId: currentSession.schoolOwnerId,
@@ -2859,9 +2864,22 @@ export function App() {
         return (
           <NotificationsView
             notifications={data.notifications}
-            onMarkRead={(item: NotificationItem) =>
-              saveGeneric('notifications', item.id, { ...item, read: true } as unknown as Record<string, unknown>)
-            }
+            onMarkRead={async (item: NotificationItem) => {
+              if (!demoMode) {
+                await updateOwnedDoc('notifications', item.id, { read: true });
+                const nextSnap: SchoolSnapshot = {
+                  ...dataRef.current,
+                  notifications: dataRef.current.notifications.map((n) =>
+                    n.id === item.id ? { ...n, read: true } : n,
+                  ),
+                };
+                dataRef.current = nextSnap;
+                saveDemoSnapshot(nextSnap);
+                setData(nextSnap);
+                return;
+              }
+              await saveGeneric('notifications', item.id, { ...item, read: true } as unknown as Record<string, unknown>);
+            }}
             onDelete={(id) => deleteGeneric('notifications', id)}
             onNotify={notify}
           />
@@ -3283,7 +3301,12 @@ export function App() {
           onSubmitNewPassword={async (newPassword) => {
             const nowIso = new Date().toISOString();
             const targetUserId = activeManagedUser?.id || profile.managedUserId || profile.uid;
-            if (profile.authProvider === 'password' && firebaseUser) {
+            const isPasswordAuthUser = Boolean(
+              firebaseUser &&
+                (profile.authProvider === 'password' ||
+                  !firebaseUser.providerData?.some((p) => p.providerId === 'google.com')),
+            );
+            if (isPasswordAuthUser) {
               try {
                 await updateCurrentAuthPassword(newPassword);
               } catch (err) {
@@ -3292,7 +3315,7 @@ export function App() {
                 throw new Error(mapped.message);
               }
             }
-            if (!demoMode && profile.authProvider === 'password' && targetUserId) {
+            if (!demoMode && isPasswordAuthUser && targetUserId) {
               // Strictly update only password, mustChangePassword & updatedAt to satisfy Firestore rules
               await updateOwnedDoc('managedUsers', targetUserId, {
                 password: newPassword,

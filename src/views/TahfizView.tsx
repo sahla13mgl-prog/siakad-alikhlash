@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Lock, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type {
   ProgramGroup,
   ProgramSessionAttendance,
@@ -12,7 +12,9 @@ import {
   canModifyRecordWithin24Hours,
   computeTahfizAverage,
   evaluateTahfizTwoAspect,
+  mapLetterGradeToQuranEvaluation,
   mapScoreToLetterGrade,
+  QURAN_LETTER_GRADES,
   validateTahfizEntry,
 } from '../utils/academic';
 import { makeId } from '../lib/schoolStore';
@@ -71,8 +73,32 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
   onSaveAttendanceBatch,
 }) => {
   const [tab, setTab] = useState<'setoran' | 'attendance'>('setoran');
+  const [inputMode, setInputMode] = useState<'table' | 'form'>('table');
   const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
-  const [selectedGroup, setSelectedGroup] = useState('ALL');
+  const [selectedGroup, setSelectedGroup] = useState(() =>
+    assignedGroups && assignedGroups.length > 0 ? assignedGroups[0].name : 'ALL',
+  );
+
+  // Bulk/individual halaqah table states
+  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkDefaultType, setBulkDefaultType] = useState<TahfizActivityType>('Ziyadah');
+  const [bulkDefaultSurah, setBulkDefaultSurah] = useState('An-Naba');
+  const [draftRows, setDraftRows] = useState<
+    Record<
+      string,
+      {
+        activityType: TahfizActivityType;
+        surah: string;
+        ayatStart: number;
+        ayatEnd: number;
+        letterGrade: string;
+        note: string;
+      }
+    >
+  >({});
+  const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [savingBulk, setSavingBulk] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   const [editingRecord, setEditingRecord] = useState<TahfizRecord | null>(null);
   const [studentId, setStudentId] = useState('');
@@ -124,6 +150,177 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
     [students, selectedGroup, assignedGroups],
   );
 
+  const existingForDateMap = useMemo(() => {
+    const map = new Map<string, TahfizRecord>();
+    records.forEach((rec) => {
+      if (rec.date === bulkDate && !map.has(rec.studentId)) {
+        map.set(rec.studentId, rec);
+      }
+    });
+    return map;
+  }, [records, bulkDate]);
+
+  const getRowValues = (stu: Student) => {
+    const draft = draftRows[stu.id];
+    if (draft) return draft;
+    const existing = existingForDateMap.get(stu.id);
+    if (existing) {
+      const derivedGrade =
+        existing.letterGrade || mapScoreToLetterGrade(getDisplayScore(existing));
+      return {
+        activityType: existing.activityType,
+        surah: existing.surah,
+        ayatStart: existing.ayatStart,
+        ayatEnd: existing.ayatEnd,
+        letterGrade: derivedGrade,
+        note: existing.note || '',
+      };
+    }
+    return {
+      activityType: bulkDefaultType,
+      surah: bulkDefaultSurah,
+      ayatStart: 1,
+      ayatEnd: 10,
+      letterGrade: '',
+      note: '',
+    };
+  };
+
+  const updateRowField = (
+    stu: Student,
+    patch: Partial<{
+      activityType: TahfizActivityType;
+      surah: string;
+      ayatStart: number;
+      ayatEnd: number;
+      letterGrade: string;
+      note: string;
+    }>,
+  ) => {
+    const base = getRowValues(stu);
+    setDraftRows((prev) => ({
+      ...prev,
+      [stu.id]: { ...base, ...patch },
+    }));
+    setBulkNotice(null);
+    setErrorMsg(null);
+  };
+
+  const applyDefaultsToAllRows = () => {
+    setDraftRows((prev) => {
+      const next = { ...prev };
+      attendanceStudents.forEach((stu) => {
+        const current = prev[stu.id] ?? getRowValues(stu);
+        next[stu.id] = {
+          ...current,
+          activityType: bulkDefaultType,
+          surah: bulkDefaultSurah,
+        };
+      });
+      return next;
+    });
+    setBulkNotice(
+      `Jenis (${bulkDefaultType}) & Surat (${bulkDefaultSurah}) diterapkan ke ${attendanceStudents.length} siswa.`,
+    );
+  };
+
+  const buildTahfizRecordFromRow = (stu: Student): TahfizRecord | null => {
+    const row = getRowValues(stu);
+    const evalRes = mapLetterGradeToQuranEvaluation(row.letterGrade);
+    if (!evalRes) return null;
+    const existing = existingForDateMap.get(stu.id);
+    const safeSurah = row.surah.trim() || bulkDefaultSurah;
+    const safeStart = Number.isFinite(row.ayatStart) ? Math.max(1, Math.floor(row.ayatStart)) : 1;
+    const safeEnd = Number.isFinite(row.ayatEnd)
+      ? Math.max(safeStart, Math.floor(row.ayatEnd))
+      : safeStart;
+    const nowIso = new Date().toISOString();
+    return {
+      id: existing ? existing.id : makeId('thf'),
+      studentId: stu.id,
+      studentName: stu.name,
+      groupName: stu.tahfizGroup || (selectedGroup !== 'ALL' ? selectedGroup : 'Halaqah Umum'),
+      date: bulkDate || nowIso.slice(0, 10),
+      surah: safeSurah,
+      ayatStart: safeStart,
+      ayatEnd: safeEnd,
+      activityType: row.activityType,
+      fluency: evalRes.score,
+      accuracy: evalRes.score,
+      tajwid: evalRes.score,
+      makhraj: evalRes.score,
+      independence: evalRes.score,
+      score: evalRes.score,
+      letterGrade: evalRes.letterGrade,
+      status: evalRes.tahfizStatus,
+      note: row.note.trim(),
+      teacherName: existing?.teacherName || teacherName,
+      ownerId: stu.ownerId,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+  };
+
+  const handleSaveSingleRow = async (stu: Student) => {
+    const rec = buildTahfizRecordFromRow(stu);
+    if (!rec) {
+      setErrorMsg(`Pilih nilai huruf untuk ${stu.name} terlebih dahulu.`);
+      return;
+    }
+    setErrorMsg(null);
+    setBulkNotice(null);
+    setSavingStudentId(stu.id);
+    try {
+      await onSave(rec);
+      const label = rec.status === 'Lulus dan Melanjutkan' ? 'Lulus' : 'Mengulang';
+      setBulkNotice(
+        `Setoran ${stu.name} berhasil disimpan (${rec.letterGrade} — ${label}).`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan setoran tahfiz.');
+    } finally {
+      setSavingStudentId(null);
+    }
+  };
+
+  const filledBulkEntries = useMemo(
+    () =>
+      attendanceStudents
+        .map((stu) => {
+          const row = getRowValues(stu);
+          const evalRes = mapLetterGradeToQuranEvaluation(row.letterGrade);
+          return evalRes ? { stu, evalRes } : null;
+        })
+        .filter((x): x is { stu: Student; evalRes: NonNullable<ReturnType<typeof mapLetterGradeToQuranEvaluation>> } => Boolean(x)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [attendanceStudents, draftRows, existingForDateMap, bulkDefaultType, bulkDefaultSurah],
+  );
+
+  const handleSaveAllRows = async () => {
+    if (filledBulkEntries.length === 0) {
+      setErrorMsg('Pilih nilai huruf minimal untuk 1 siswa sebelum menyimpan kolektif.');
+      return;
+    }
+    setErrorMsg(null);
+    setBulkNotice(null);
+    setSavingBulk(true);
+    let savedCount = 0;
+    try {
+      for (const { stu } of filledBulkEntries) {
+        const rec = buildTahfizRecordFromRow(stu);
+        if (rec) {
+          await onSave(rec);
+          savedCount += 1;
+        }
+      }
+      setBulkNotice(`Berhasil menyimpan ${savedCount} setoran halaqah secara kolektif.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan setoran kolektif.');
+    } finally {
+      setSavingBulk(false);
+    }
+  };
+
   const resetForm = () => {
     setEditingRecord(null);
     setDate(new Date().toISOString().slice(0, 10));
@@ -133,6 +330,7 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
   };
 
   const startEdit = (rec: TahfizRecord) => {
+    setInputMode('form');
     setEditingRecord(rec);
     setStudentId(rec.studentId);
     setDate(rec.date);
@@ -315,12 +513,318 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
           />
         </div>
       ) : (
-        <div className={`grid grid-cols-1 ${readOnly ? '' : 'lg:grid-cols-12'} gap-6`}>
+        <div className="space-y-6">
           {!readOnly && (
-            <form
-              onSubmit={handleSubmit}
-              className="lg:col-span-5 rounded-xl border border-[#CFD8DC] bg-white p-5 space-y-3 h-fit"
-            >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-lg border border-[#CFD8DC] bg-white p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setInputMode('table')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    inputMode === 'table'
+                      ? 'bg-[#546E7A] text-white'
+                      : 'text-[#546E7A] hover:bg-[#ECEFF1]'
+                  }`}
+                >
+                  Tabel Halaqah (Kolektif / Individu)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode('form')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    inputMode === 'form'
+                      ? 'bg-[#546E7A] text-white'
+                      : 'text-[#546E7A] hover:bg-[#ECEFF1]'
+                  }`}
+                >
+                  Form Satuan (Detail)
+                </button>
+              </div>
+              {inputMode === 'table' && (
+                <div className="text-[11px] text-[#546E7A] tabular-nums">
+                  {attendanceStudents.length} siswa · {filledBulkEntries.length} terisi ·{' '}
+                  {filledBulkEntries.filter((x) => x.evalRes.statusLabel === 'Lulus').length} lulus ·{' '}
+                  {filledBulkEntries.filter((x) => x.evalRes.statusLabel === 'Mengulang').length} mengulang
+                </div>
+              )}
+            </div>
+          )}
+
+          {!readOnly && inputMode === 'table' && (
+            <div className="rounded-xl border border-[#CFD8DC] bg-white p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#263238]">
+                    Input Setoran Hafalan Halaqah (Kolektif &amp; Individu)
+                  </h2>
+                  <p className="text-xs text-[#78909C]">
+                    Pilih nilai huruf langsung untuk setiap anak di halaqah. Status{' '}
+                    <strong>Lulus</strong> (A+ s.d. B-) atau <strong>Mengulang</strong> (C &amp; D)
+                    terisi otomatis.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingBulk || filledBulkEntries.length === 0}
+                  onClick={() => void handleSaveAllRows()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#546E7A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#37474F] disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingBulk
+                    ? 'Menyimpan...'
+                    : `Simpan Kolektif (${filledBulkEntries.length})`}
+                </button>
+              </div>
+
+              {errorMsg && (
+                <div role="alert" className="rounded-lg bg-[#EF5350]/10 px-3 py-2 text-xs text-[#C62828]">
+                  {errorMsg}
+                </div>
+              )}
+              {bulkNotice && (
+                <div role="status" className="rounded-lg border border-[#66BB6A]/50 bg-[#E8F5E9] px-3 py-2 text-xs text-[#1B5E20]">
+                  {bulkNotice}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 rounded-lg border border-[#ECEFF1] bg-[#F5F7FA] p-3">
+                <label className="text-[11px] text-[#546E7A] space-y-1">
+                  <span className="font-medium">Halaqah</span>
+                  <select
+                    aria-label="Pilih halaqah setoran tahfiz"
+                    value={selectedGroup}
+                    onChange={(e) => setSelectedGroup(e.target.value)}
+                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-xs text-[#263238]"
+                  >
+                    <option value="ALL">Semua Halaqah ({students.length})</option>
+                    {groups.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[11px] text-[#546E7A] space-y-1">
+                  <span className="font-medium">Tanggal Setoran</span>
+                  <input
+                    type="date"
+                    aria-label="Tanggal setoran kolektif tahfiz"
+                    value={bulkDate}
+                    onChange={(e) => {
+                      setBulkDate(e.target.value);
+                      setDraftRows({});
+                      setBulkNotice(null);
+                    }}
+                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-xs text-[#263238]"
+                  />
+                </label>
+                <label className="text-[11px] text-[#546E7A] space-y-1">
+                  <span className="font-medium">Jenis Default</span>
+                  <select
+                    aria-label="Jenis setoran default tahfiz"
+                    value={bulkDefaultType}
+                    onChange={(e) => setBulkDefaultType(e.target.value as TahfizActivityType)}
+                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-xs text-[#263238]"
+                  >
+                    <option value="Ziyadah">Ziyadah</option>
+                    <option value="Murajaah">Murajaah</option>
+                    <option value="Tasmi'">Tasmi'</option>
+                    <option value="Pengulangan">Pengulangan</option>
+                    <option value="Evaluasi">Evaluasi</option>
+                  </select>
+                </label>
+                <label className="text-[11px] text-[#546E7A] space-y-1">
+                  <span className="font-medium">Surat Default</span>
+                  <select
+                    aria-label="Surat default tahfiz"
+                    value={bulkDefaultSurah}
+                    onChange={(e) => setBulkDefaultSurah(e.target.value)}
+                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-2.5 py-1.5 text-xs text-[#263238]"
+                  >
+                    {QURAN_SURAHS.map((s) => (
+                      <option key={s.number} value={s.name}>
+                        {s.number}. {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={applyDefaultsToAllRows}
+                    className="w-full rounded-lg border border-[#CFD8DC] bg-white px-3 py-1.5 text-xs font-medium text-[#37474F] hover:bg-[#ECEFF1]"
+                  >
+                    Terapkan ke Semua
+                  </button>
+                </div>
+              </div>
+
+              {attendanceStudents.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#CFD8DC] bg-[#F5F7FA] p-8 text-center text-xs text-[#78909C]">
+                  Belum ada siswa pada halaqah ini.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-[#CFD8DC]">
+                  <table className="w-full text-left text-xs min-w-[820px]">
+                    <thead className="border-b border-[#CFD8DC] bg-[#ECEFF1]/70 font-semibold text-[#37474F]">
+                      <tr>
+                        <th className="px-3 py-2.5">Siswa</th>
+                        <th className="px-2 py-2.5">Jenis</th>
+                        <th className="px-2 py-2.5">Surat</th>
+                        <th className="px-2 py-2.5">Ayat</th>
+                        <th className="px-2 py-2.5">Nilai Huruf</th>
+                        <th className="px-2 py-2.5">Status Otomatis</th>
+                        <th className="px-2 py-2.5">Catatan</th>
+                        <th className="px-3 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ECEFF1]">
+                      {attendanceStudents.map((stu) => {
+                        const row = getRowValues(stu);
+                        const existing = existingForDateMap.get(stu.id);
+                        const evalRes = mapLetterGradeToQuranEvaluation(row.letterGrade);
+                        const isSavingThis = savingStudentId === stu.id;
+                        return (
+                          <tr key={stu.id} className="hover:bg-[#F5F7FA]/60">
+                            <td className="px-3 py-2">
+                              <p className="font-medium text-[#263238] whitespace-nowrap">
+                                {stu.name}
+                              </p>
+                              <p className="text-[11px] text-[#78909C]">
+                                {stu.className}
+                                {existing && (
+                                  <span className="ml-1.5 rounded bg-[#E8F5E9] px-1.5 py-0.5 text-[10px] font-medium text-[#1B5E20]">
+                                    Tersimpan
+                                  </span>
+                                )}
+                              </p>
+                            </td>
+                            <td className="px-2 py-2">
+                              <select
+                                aria-label={`Jenis setoran ${stu.name}`}
+                                value={row.activityType}
+                                onChange={(e) =>
+                                  updateRowField(stu, {
+                                    activityType: e.target.value as TahfizActivityType,
+                                  })
+                                }
+                                className="rounded border border-[#CFD8DC] bg-white px-2 py-1 text-xs"
+                              >
+                                <option value="Ziyadah">Ziyadah</option>
+                                <option value="Murajaah">Murajaah</option>
+                                <option value="Tasmi'">Tasmi'</option>
+                                <option value="Pengulangan">Pengulangan</option>
+                                <option value="Evaluasi">Evaluasi</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-2">
+                              <select
+                                aria-label={`Surat ${stu.name}`}
+                                value={row.surah}
+                                onChange={(e) => updateRowField(stu, { surah: e.target.value })}
+                                className="w-36 rounded border border-[#CFD8DC] bg-white px-2 py-1 text-xs"
+                              >
+                                {QURAN_SURAHS.map((s) => (
+                                  <option key={s.number} value={s.name}>
+                                    {s.number}. {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-2 py-2 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  aria-label={`Ayat awal ${stu.name}`}
+                                  value={row.ayatStart}
+                                  onChange={(e) =>
+                                    updateRowField(stu, { ayatStart: Number(e.target.value) })
+                                  }
+                                  className="w-12 rounded border border-[#CFD8DC] px-1.5 py-1 text-xs tabular-nums"
+                                />
+                                <span className="text-[#78909C]">–</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  aria-label={`Ayat akhir ${stu.name}`}
+                                  value={row.ayatEnd}
+                                  onChange={(e) =>
+                                    updateRowField(stu, { ayatEnd: Number(e.target.value) })
+                                  }
+                                  className="w-12 rounded border border-[#CFD8DC] px-1.5 py-1 text-xs tabular-nums"
+                                />
+                              </div>
+                            </td>
+                            <td className="px-2 py-2">
+                              <select
+                                aria-label={`Nilai huruf ${stu.name}`}
+                                value={row.letterGrade}
+                                onChange={(e) =>
+                                  updateRowField(stu, { letterGrade: e.target.value })
+                                }
+                                className="rounded border border-[#CFD8DC] bg-white px-2 py-1 text-xs font-semibold text-[#263238]"
+                              >
+                                <option value="">— Pilih —</option>
+                                {QURAN_LETTER_GRADES.map((g) => (
+                                  <option key={g} value={g}>
+                                    {g}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-2 py-2 whitespace-nowrap">
+                              {evalRes ? (
+                                <span
+                                  className={`inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                    evalRes.statusLabel === 'Lulus'
+                                      ? 'bg-[#66BB6A]/20 text-[#1B5E20]'
+                                      : 'bg-[#EF5350]/15 text-[#C62828]'
+                                  }`}
+                                >
+                                  {evalRes.statusLabel}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-[#90A4AE]">—</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-2">
+                              <input
+                                type="text"
+                                aria-label={`Catatan ${stu.name}`}
+                                value={row.note}
+                                onChange={(e) => updateRowField(stu, { note: e.target.value })}
+                                placeholder="Catatan singkat..."
+                                className="w-36 rounded border border-[#CFD8DC] px-2 py-1 text-xs"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={isSavingThis || savingBulk || !evalRes}
+                                onClick={() => void handleSaveSingleRow(stu)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#546E7A] bg-white px-2.5 py-1 text-[11px] font-medium text-[#546E7A] hover:bg-[#546E7A] hover:text-white disabled:opacity-40"
+                              >
+                                <Save className="h-3 w-3" />
+                                {isSavingThis ? '...' : existing ? 'Perbarui' : 'Simpan'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={`grid grid-cols-1 ${readOnly || inputMode === 'table' ? '' : 'lg:grid-cols-12'} gap-6`}>
+            {!readOnly && inputMode === 'form' && (
+              <form
+                onSubmit={handleSubmit}
+                className="lg:col-span-5 rounded-xl border border-[#CFD8DC] bg-white p-5 space-y-3 h-fit"
+              >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[#263238]">
                   {editingRecord ? 'Edit Setoran Hafalan' : 'Input Setoran Hafalan'}
@@ -654,6 +1158,7 @@ export const TahfizView: React.FC<TahfizViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

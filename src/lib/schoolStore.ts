@@ -176,10 +176,11 @@ export async function updateOwnedDoc(
   id: string,
   updates: Record<string, unknown>,
 ): Promise<void> {
-  const path = `${collectionName}/${id}`;
+  const safeId = safeDocId(id);
+  const path = `${collectionName}/${safeId}`;
   try {
     await updateDoc(
-      doc(db, collectionName, id),
+      doc(db, collectionName, safeId),
       stripUndefinedDeep({
         ...updates,
         updatedAt: new Date().toISOString(),
@@ -191,9 +192,10 @@ export async function updateOwnedDoc(
 }
 
 export async function deleteOwnedDoc(collectionName: string, id: string): Promise<void> {
-  const path = `${collectionName}/${id}`;
+  const safeId = safeDocId(id);
+  const path = `${collectionName}/${safeId}`;
   try {
-    await deleteDoc(doc(db, collectionName, id));
+    await deleteDoc(doc(db, collectionName, safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -218,7 +220,19 @@ export async function appendAuditLog(
     timestamp: new Date().toISOString(),
     ownerId,
   };
-  await saveOwnedDoc('auditLogs', id, log as unknown as Record<string, unknown>, ownerId);
+  try {
+    await setDoc(
+      doc(db, 'auditLogs', safeDocId(id)),
+      stripUndefinedDeep({
+        ...log,
+        ownerId,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+  } catch (error) {
+    // Audit logging is best-effort and must never abort primary user saves (e.g. password change).
+    console.warn(`Audit log skipped (${module}/${action}):`, error);
+  }
 }
 
 export interface SchoolSnapshot {

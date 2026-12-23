@@ -243,6 +243,44 @@ export function computeTahfizTwoAspectAverage(fluency: number, tajwid: number): 
 
 export const PASSING_TAHFIZ_GRADES = new Set(['A+', 'A', 'A-', 'B+', 'B', 'B-']);
 
+export const QURAN_LETTER_GRADES = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C', 'D'] as const;
+export type QuranLetterGrade = (typeof QURAN_LETTER_GRADES)[number];
+
+export interface QuranLetterGradeEvaluation {
+  letterGrade: QuranLetterGrade;
+  score: number;
+  statusLabel: 'Lulus' | 'Mengulang';
+  tahfizStatus: 'Lulus dan Melanjutkan' | 'Mengulang';
+  ummiStatus: 'Lulus' | 'Perlu Pengulangan';
+}
+
+const QURAN_GRADE_SCORE_MAP: Record<QuranLetterGrade, number> = {
+  'A+': 97,
+  A: 92,
+  'A-': 88,
+  'B+': 84,
+  B: 80,
+  'B-': 76,
+  C: 68,
+  D: 58,
+};
+
+export function mapLetterGradeToQuranEvaluation(
+  letterGrade: string,
+): QuranLetterGradeEvaluation | null {
+  const normalized = letterGrade.trim().toUpperCase();
+  if (!(normalized in QURAN_GRADE_SCORE_MAP)) return null;
+  const grade = normalized as QuranLetterGrade;
+  const passing = PASSING_TAHFIZ_GRADES.has(grade);
+  return {
+    letterGrade: grade,
+    score: QURAN_GRADE_SCORE_MAP[grade],
+    statusLabel: passing ? 'Lulus' : 'Mengulang',
+    tahfizStatus: passing ? 'Lulus dan Melanjutkan' : 'Mengulang',
+    ummiStatus: passing ? 'Lulus' : 'Perlu Pengulangan',
+  };
+}
+
 export function mapTahfizGradeToAutoStatus(
   letterGrade: string,
 ): 'Lulus dan Melanjutkan' | 'Mengulang' {
@@ -1416,8 +1454,21 @@ export function filterSchedulesForTeacherWorkspace(params: {
       const teacherMatch = Boolean(item.teacherName && matchesTeacherName(item.teacherName, teacherName));
 
       if (role === 'guru_kelas') {
-        if (homeLower) return itemClassLower === homeLower;
-        return teacherMatch;
+        if (
+          isDiniyahSubjectName(item.subjectName) ||
+          isTahfizSubjectName(item.subjectName) ||
+          isUmmiSubjectName(item.subjectName)
+        ) {
+          return false;
+        }
+        const hasAssignedTeacher = Boolean(item.teacherName?.trim());
+        if (hasAssignedTeacher) {
+          return teacherMatch && (!homeLower || itemClassLower === homeLower);
+        }
+        if (homeLower) {
+          return itemClassLower === homeLower;
+        }
+        return subjectSet.size > 0 && subjectSet.has(itemSubjLower);
       }
 
       if (role === 'guru_mapel') {
