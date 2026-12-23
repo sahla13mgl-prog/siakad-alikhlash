@@ -818,7 +818,7 @@ test('getTeacherAssignedClassesAllDays strictly scopes guru_mapel and guru_diniy
   );
 });
 
-test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK only on the same grade level', () => {
+test('detectScheduleConflict allows concurrent Tahfiz/Ummi and different teachers, blocks same-teacher overlaps (except same-level PJOK)', () => {
   const classes = [
     { id: 'c4a', name: 'Kelas 4A', level: '4', homeroomTeacher: 'A', academicYear: '2026/2027', capacity: 25, room: 'R1', ownerId: 'd' },
     { id: 'c4b', name: 'Kelas 4B', level: '4', homeroomTeacher: 'B', academicYear: '2026/2027', capacity: 25, room: 'R2', ownerId: 'd' },
@@ -826,6 +826,9 @@ test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK onl
   ];
   const existing = [
     { id: 'sch_mtk', day: 'Senin' as const, startTime: '08:00', endTime: '08:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Matematika', teacherName: 'Ustadzah Nur', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sch_din', day: 'Senin' as const, startTime: '10:00', endTime: '10:45', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Fiqih', teacherName: 'Ustadz Bilal', room: 'R1', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sch_thf', day: 'Senin' as const, startTime: '07:15', endTime: '08:00', classId: 'c4a', className: 'Kelas 4A', subjectName: "Tahfiz Al-Qur'an", teacherName: 'Ustadz Salman', room: 'Mushalla', academicYear: '2026/2027', ownerId: 'd' },
+    { id: 'sch_umm', day: 'Senin' as const, startTime: '07:15', endTime: '08:00', classId: 'c4b', className: 'Kelas 4B', subjectName: 'Metode Ummi', teacherName: 'Ustadzah Maryam', room: 'R2', academicYear: '2026/2027', ownerId: 'd' },
     { id: 'sch_pjok4a', day: 'Selasa' as const, startTime: '07:30', endTime: '08:30', classId: 'c4a', className: 'Kelas 4A', subjectName: 'PJOK', teacherName: 'Ustadz Hadi', room: 'Lapangan', academicYear: '2026/2027', ownerId: 'd' },
     { id: 'sch_brk', day: 'Senin' as const, startTime: '09:30', endTime: '10:00', classId: 'c4a', className: 'Kelas 4A', subjectName: 'Istirahat', teacherName: '', room: '-', academicYear: '2026/2027', ownerId: 'd' },
   ];
@@ -835,15 +838,46 @@ test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK onl
   assert.equal(isPjokSubjectName('Pendidikan Jasmani'), true);
   assert.equal(isPjokSubjectName('Matematika'), false);
 
-  // Same subject overlap -> ERROR
-  const subjClash = detectScheduleConflict({
+  // Same subject (umum) with DIFFERENT teacher -> NONE
+  const diffTeacherUmum = detectScheduleConflict({
     candidate: { day: 'Senin', startTime: '08:15', endTime: '09:00', classId: 'c4b', className: 'Kelas 4B', subjectName: 'Matematika', teacherName: 'Ustadz Lain' },
     existingSchedules: existing,
     classes,
   });
-  assert.equal(subjClash.severity, 'error');
+  assert.equal(diffTeacherUmum.severity, 'none');
 
-  // Same teacher overlap -> ERROR
+  // Same subject (diniyah) with DIFFERENT teacher -> NONE
+  const diffTeacherDiniyah = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '10:00', endTime: '10:45', classId: 'c5a', className: 'Kelas 5A', subjectName: 'Fiqih', teacherName: 'Ustadz Karim' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(diffTeacherDiniyah.severity, 'none');
+
+  // Same subject (PJOK) with DIFFERENT teacher across different levels -> NONE
+  const diffTeacherPjok = detectScheduleConflict({
+    candidate: { day: 'Selasa', startTime: '07:45', endTime: '08:30', classId: 'c5a', className: 'Kelas 5A', subjectName: 'PJOK', teacherName: 'Ustadz Ridwan' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(diffTeacherPjok.severity, 'none');
+
+  // Tahfiz & Metode Ummi running concurrently across classes -> NONE (even if teacher name matches or blank)
+  const thfConcurrent = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '07:15', endTime: '08:00', classId: 'c5a', className: 'Kelas 5A', subjectName: "Tahfiz Al-Qur'an", teacherName: 'Ustadz Salman' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(thfConcurrent.severity, 'none');
+
+  const ummConcurrent = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '07:15', endTime: '08:00', classId: 'c5a', className: 'Kelas 5A', subjectName: 'Metode Ummi', teacherName: '' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(ummConcurrent.severity, 'none');
+
+  // Same teacher teaching different general subjects simultaneously -> ERROR
   const tchClash = detectScheduleConflict({
     candidate: { day: 'Senin', startTime: '08:00', endTime: '08:45', classId: 'c5a', className: 'Kelas 5A', subjectName: 'IPAS', teacherName: 'Ustadzah Nur' },
     existingSchedules: existing,
@@ -851,7 +885,15 @@ test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK onl
   });
   assert.equal(tchClash.severity, 'error');
 
-  // PJOK same level (4A & 4B) -> WARNING (allowed with notification!)
+  // Same teacher double-booked on non-Tahfiz subject during their Tahfiz slot -> ERROR
+  const tchCrossProgram = detectScheduleConflict({
+    candidate: { day: 'Senin', startTime: '07:30', endTime: '08:00', classId: 'c5a', className: 'Kelas 5A', subjectName: 'Fiqih', teacherName: 'Ustadz Salman' },
+    existingSchedules: existing,
+    classes,
+  });
+  assert.equal(tchCrossProgram.severity, 'error');
+
+  // Same PJOK teacher same level (4A & 4B) -> WARNING (allowed with notification!)
   const pjokSameLevel = detectScheduleConflict({
     candidate: { day: 'Selasa', startTime: '07:45', endTime: '08:30', classId: 'c4b', className: 'Kelas 4B', subjectName: 'PJOK', teacherName: 'Ustadz Hadi' },
     existingSchedules: existing,
@@ -860,7 +902,7 @@ test('detectScheduleConflict blocks subject/teacher overlaps and allows PJOK onl
   assert.equal(pjokSameLevel.severity, 'warning');
   assert.match(pjokSameLevel.message, /jenjang/i);
 
-  // PJOK different level (4A & 5A) -> ERROR (blocked!)
+  // Same PJOK teacher different level (4A & 5A) -> ERROR (blocked!)
   const pjokDiffLevel = detectScheduleConflict({
     candidate: { day: 'Selasa', startTime: '07:45', endTime: '08:30', classId: 'c5a', className: 'Kelas 5A', subjectName: 'PJOK', teacherName: 'Ustadz Hadi' },
     existingSchedules: existing,

@@ -1174,10 +1174,14 @@ export interface ScheduleConflictResult {
 
 /**
  * Validates a candidate lesson schedule entry against all existing entries on the same day.
- * - Blocks overlapping slots with the same subject OR same teacher across different classes.
- * - Exception: PJOK running concurrently across classes on the SAME grade level (`level`)
- *   is ALLOWED with `severity: 'warning'` notification.
- * - PJOK collisions across DIFFERENT grade levels are still BLOCKED (`severity: 'error'`).
+ * - Tahfiz & Metode Ummi run concurrently across classes (multiple halaqah/teachers), so
+ *   Tahfiz/Ummi vs Tahfiz/Ummi slots never conflict.
+ * - For general, mapel, and diniyah subjects, different teachers teaching the same subject
+ *   at the same time in different classes do NOT conflict.
+ * - Blocks overlapping slots when the SAME teacher is scheduled in two different classes.
+ * - Exception: PJOK with the same teacher running concurrently across classes on the SAME
+ *   grade level (`level`) is ALLOWED with `severity: 'warning'` notification.
+ * - PJOK with the same teacher across DIFFERENT grade levels is still BLOCKED (`severity: 'error'`).
  */
 export function detectScheduleConflict(params: {
   candidate: {
@@ -1219,6 +1223,7 @@ export function detectScheduleConflict(params: {
   const candClassLower = (candidate.className || '').trim().toLowerCase();
   const candLevel = resolveClassGradeLevel(candidate.classId, candidate.className, classes);
   const candIsPjok = isPjokSubjectName(subj);
+  const candIsTahfizOrUmmi = isTahfizSubjectName(subj) || isUmmiSubjectName(subj);
   const candTeacher = (candidate.teacherName || '').trim();
 
   const details: ScheduleConflictDetail[] = [];
@@ -1240,6 +1245,10 @@ export function detectScheduleConflict(params: {
     const overlaps = candStart < exEnd && exStart < candEnd;
     if (!overlaps) continue;
 
+    const exIsTahfizOrUmmi =
+      isTahfizSubjectName(existing.subjectName) || isUmmiSubjectName(existing.subjectName);
+    if (candIsTahfizOrUmmi && exIsTahfizOrUmmi) continue;
+
     const exSubjLower = (existing.subjectName || '').trim().toLowerCase();
     const exIsPjok = isPjokSubjectName(existing.subjectName);
     const sameSubject =
@@ -1250,13 +1259,13 @@ export function detectScheduleConflict(params: {
       candTeacher && exTeacher && matchesTeacherName(candTeacher, exTeacher),
     );
 
-    if (!sameSubject && !sameTeacher) continue;
+    // Different teachers (or unassigned teacher) do NOT conflict across classes
+    if (!sameTeacher) continue;
 
     const exLevel = resolveClassGradeLevel(existing.classId, existing.className, classes);
     const sameLevel = Boolean(candLevel && exLevel && candLevel === exLevel);
     const isPjokSameLevel = candIsPjok && exIsPjok && sameLevel;
-    const reason: ScheduleConflictDetail['reason'] =
-      sameSubject && sameTeacher ? 'both' : sameSubject ? 'same_subject' : 'same_teacher';
+    const reason: ScheduleConflictDetail['reason'] = sameSubject ? 'both' : 'same_teacher';
 
     details.push({
       existing,
@@ -1279,9 +1288,7 @@ export function detectScheduleConflict(params: {
         const reasonLabel =
           d.reason === 'both'
             ? `mapel "${ex.subjectName}" & guru "${ex.teacherName}"`
-            : d.reason === 'same_subject'
-              ? `mapel "${ex.subjectName}"`
-              : `guru "${ex.teacherName}"`;
+            : `guru "${ex.teacherName}"`;
         return `${ex.className} (${ex.startTime}–${ex.endTime}, ${reasonLabel})`;
       })
       .join('; ');
